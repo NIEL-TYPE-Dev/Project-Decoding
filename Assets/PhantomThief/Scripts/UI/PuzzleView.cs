@@ -229,7 +229,7 @@ namespace PhantomThief
             SetWrapped(description, open ? stage.action : stage.id switch
             {
                 2 => "순찰 경비원의 발소리가 코앞까지 다가왔다.\n특별전 전시실에서 다시 시도할 수 있습니다.",
-                5 => "천장문이 열리기 전에 경비원이 들이닥쳤다.\n루비와 세 표식을 지닌 채 다시 준비합니다.",
+                5 => "천장문이 열리기 전에 경비원이 들이닥쳤다.\n재도전하면 루비는 유지되고 암호는 바뀝니다.",
                 _ => "제출 기회를 모두 사용했습니다.\n이곳에서 다시 시도할 수 있습니다."
             });
             next.gameObject.SetActive(open && stage.id < 5);

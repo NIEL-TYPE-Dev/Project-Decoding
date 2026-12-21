@@ -27,13 +27,17 @@ namespace PhantomThief
             for (int i = 0; i < count; i++)
             {
                 int seed = (first + i) % (MaxSeed + 1);
-                var test = new RegressionTests(book, seed);
-                try { test.Play(); }
+                RegressionTests test = null;
+                try
+                {
+                    test = new RegressionTests(book, seed);
+                    test.Play();
+                }
                 catch (Exception error)
                 {
-                    var state = test.game;
-                    Debug.LogError($"[MuseumRegression] FAIL case={i + 1}/{count} seed={seed} stage={state.Current.id} " +
-                        $"phase={state.Phase} attempts={state.Attempts} seconds={state.RemainingSeconds} action={test.action} — {error.Message}\n" +
+                    var state = test?.game;
+                    Debug.LogError($"[MuseumRegression] FAIL case={i + 1}/{count} seed={seed} stage={state?.Current?.id ?? 0} " +
+                        $"phase={state?.Phase} attempts={state?.Attempts} seconds={state?.RemainingSeconds} action={test?.action ?? "generate game"} — {error.Message}\n" +
                         $"Replay: .\\Tools\\Run-Regression.ps1 -Cases 1 -Seed {seed}");
                     throw;
                 }
@@ -54,11 +58,15 @@ namespace PhantomThief
         private RegressionTests(StageBook book, int seed)
         {
             random = new Random(seed);
-            game = new GameSession(book);
+            game = new GameSession(book, seed);
         }
+
+        private string ReadSelected() => ModelTests.ReadMarks(game.Book,
+            game.DecodeRecord(0), game.DecodeRecord(1), game.DecodeRecord(2));
 
         private void Play()
         {
+            var puzzles = game.Book.stages.Select(ModelTests.Snapshot).ToArray();
             game.StartGame();
             bool manual = false;
             foreach (var stage in game.Book.stages.Take(4))
@@ -84,13 +92,19 @@ namespace PhantomThief
                     // ModelTests checks the version's guide trigger. Here we test its persistence.
                     Check(!manual || game.ManualRead, "Lost manual history");
                     manual = game.ManualRead;
-                    EditCode(stage.answer, !win && (wrongRows == 0 || random.Next(2) == 0));
+                    string decoded = ReadSelected();
+                    Check((decoded == stage.answer) == (wrongRows == 0), "Unexpected code for selected records");
+                    // Wrong records can be submitted with their own code, the correct code or a typo.
+                    if (wrongRows == 0) EditCode(decoded, !win);
+                    else if (random.Next(3) == 0) EditCode(decoded, false);
+                    else EditCode(stage.answer, random.Next(2) == 0);
                     Check(game.Attempts == chances && !game.Elapse(60), "Unexpected cost before submission");
                     action = $"submit (wrong rows mask {wrongRows}, expected win {win})";
                     long marks = Marks();
                     if (!win) chances--;
                     game.Submit();
                     game.Submit();
+                    Check(ModelTests.Snapshot(game.Current) == puzzles[stage.id - 1], "Lock changed during an attempt");
                     Check(game.Attempts == chances && game.RemainingSeconds == 0 && !game.CanSubmit,
                         "Duplicate submission or wrong cost");
                     Check(!game.HasRuby, "Ruby ownership before advancing");
@@ -107,6 +121,7 @@ namespace PhantomThief
                         action = "retry";
                         game.Retry();
                         CheckReset(stage.id, manual);
+                        Check(ModelTests.Snapshot(game.Current) == puzzles[stage.id - 1], "Retry changed the lock");
                     }
                     else
                     {
@@ -120,10 +135,21 @@ namespace PhantomThief
             action = "escape and restart";
             game.FinishEscape();
             Check(game.Phase == GamePhase.Ending && game.HasRuby, "Missing ending");
+            for (int i = 0; i < 4; i++)
+                Check(ModelTests.Snapshot(game.Book.stages[i]) == puzzles[i], $"Lock {i + 1} changed before restart");
+            puzzles[4] = ModelTests.Snapshot(game.Current);
             game.Restart();
             notes.Clear();
             crosses = 0;
             CheckReset(1, false, GamePhase.Intro);
+            foreach (var stage in game.Book.stages)
+            {
+                var previous = puzzles[stage.id - 1];
+                var current = ModelTests.Snapshot(stage);
+                if (stage.id == 2) Check(current == previous, "Restart changed the storage location");
+                else Check(current.answer != previous.answer && current.marks != previous.marks,
+                    $"Restart reused lock {stage.id}");
+            }
         }
 
         private void PlayHatch(bool manual)
@@ -131,6 +157,8 @@ namespace PhantomThief
             action = "prepare hatch";
             crosses = 0;
             CheckReset(5, manual);
+            var puzzle = ModelTests.Snapshot(game.Current);
+            string expired = null;
             int misses = random.Next(13);
             for (int attempt = 0; attempt <= misses; ++attempt)
             {
@@ -143,7 +171,11 @@ namespace PhantomThief
 
                 bool win = attempt == misses;
                 double seconds = game.RemainingSeconds;
-                EditCode(game.Current.answer, !win);
+                string decoded = ReadSelected();
+                Check(decoded == puzzle.answer, "Hatch marks do not match the lock");
+                if (!win && expired != null) EditCode(expired, false);
+                else EditCode(decoded, !win);
+                expired = null;
                 Check(game.RemainingSeconds == seconds && game.ManualRead == manual && game.HasRuby &&
                     game.Notes.SequenceEqual(notes) && game.AvailableHints == 0 && game.Attempts == 0,
                     "Hatch progress changed while editing");
@@ -158,11 +190,12 @@ namespace PhantomThief
                 if (!win) seconds = Math.Max(0, seconds - 10);
                 game.Submit();
                 game.Submit();
+                Check(ModelTests.Snapshot(game.Current) == puzzle, "Hatch changed before retry");
                 Check(game.RemainingSeconds == seconds && !game.CanSubmit && game.HasRuby,
                     "Duplicate hatch submission or wrong cost");
                 if (win)
                 {
-                    Check(game.Phase == GamePhase.Unlocked && game.Input == "0E38" && !game.ClockRunning &&
+                    Check(game.Phase == GamePhase.Unlocked && game.Input == decoded && !game.ClockRunning &&
                         !game.Elapse(50) && game.RemainingSeconds == seconds, "Escape failed or clock still running");
                 }
                 else if (seconds == 0)
@@ -171,6 +204,10 @@ namespace PhantomThief
                     action = "retry hatch";
                     game.Retry();
                     CheckReset(5, manual);
+                    var next = ModelTests.Snapshot(game.Current);
+                    Check(next.answer != puzzle.answer && next.marks != puzzle.marks, "Hatch retry reused the puzzle");
+                    expired = puzzle.answer;
+                    puzzle = next;
                 }
                 else
                 {

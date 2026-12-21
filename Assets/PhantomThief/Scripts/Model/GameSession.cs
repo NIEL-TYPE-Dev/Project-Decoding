@@ -14,9 +14,11 @@ namespace PhantomThief
         private readonly bool[,,] marked = new bool[3, 4, 4];
         private readonly string[] digits = new string[4];
         private readonly bool[] rotated = new bool[2];
+        private readonly StageBook template;
+        private readonly LockGenerator locks;
         private int stageIndex;
 
-        public StageBook Book { get; }
+        public StageBook Book { get; private set; }
         public TrainingSession Training { get; } = new TrainingSession();
         public Stage Current => Book.stages[stageIndex];
         public Stage Viewed { get; private set; }
@@ -58,9 +60,12 @@ namespace PhantomThief
             }
         }
 
-        public GameSession(StageBook book)
+        public GameSession(StageBook book) : this(book, Guid.NewGuid().GetHashCode()) { }
+
+        public GameSession(StageBook book, int seed)
         {
-            Book = book ?? throw new ArgumentNullException(nameof(book));
+            template = book ?? throw new ArgumentNullException(nameof(book));
+            locks = new LockGenerator(seed);
             Notes = notes.AsReadOnly();
             ResetGame();
         }
@@ -264,6 +269,12 @@ namespace PhantomThief
         public void Retry()
         {
             if (Phase != GamePhase.Failed) return;
+            if (IsTimed)
+            {
+                var hatch = template.stages[stageIndex].CopyForPlay();
+                locks.Generate(hatch, template.stages[stageIndex], Current.answer);
+                Book.stages[stageIndex] = hatch;
+            }
             Retried = true;
             ResetPuzzle(GamePhase.Playing);
         }
@@ -282,6 +293,14 @@ namespace PhantomThief
 
         private void ResetGame()
         {
+            var next = template.CopyForPlay();
+            for (int i = 0; i < next.stages.Length; ++i)
+            {
+                // The exhibition code is a physical storage address, not a lock.
+                if (next.stages[i].id != 2)
+                    locks.Generate(next.stages[i], template.stages[i], Book?.stages[i].answer);
+            }
+            Book = next;
             stageIndex = 0;
             HasRuby = false;
             Retried = false;

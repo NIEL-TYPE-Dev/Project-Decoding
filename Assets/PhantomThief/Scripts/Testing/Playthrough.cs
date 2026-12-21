@@ -116,8 +116,9 @@ namespace PhantomThief
                 CheckInvitation();
                 yield return Snapshot("00-intro");
                 yield return InvestigationRun();
+                string previousGate = State.Book.stages[0].answer;
                 yield return Restart();
-                yield return EmptyJournalRun();
+                yield return EmptyJournalRun(previousGate);
                 yield return Restart();
                 yield return SkipAfterMistakes();
                 yield return FinishWithoutHelp(readEvidence: true);
@@ -131,10 +132,14 @@ namespace PhantomThief
 
         private IEnumerator Restart()
         {
+            var previous = Array.ConvertAll(State.Book.stages, stage => stage.answer);
             Click("Restart");
             yield return Settle();
             openedManual = false;
             CheckInvitation();
+            foreach (var stage in State.Book.stages)
+                Check(stage.id == 2 ? stage.answer == "2067" : stage.answer != previous[stage.id - 1],
+                    $"Unexpected code on restart at stage {stage.id}");
         }
 
         private void CheckInvitation()
@@ -172,9 +177,12 @@ namespace PhantomThief
                     if (id == 2)
                     {
                         Check(Shows("보관 위치 확인"), "Missing location action");
+                        string location = ReadCode();
+                        Check(location == "2067", "The museum location must stay fixed");
+                        string wrong = Mistype(location);
                         for (int i = 2; i >= 0; i--)
                         {
-                            Type("0000");
+                            Type(wrong);
                             Click("Submit");
                             if (i > 0) CheckMiss(i);
                         }
@@ -186,24 +194,27 @@ namespace PhantomThief
                         CheckFresh(2, true);
                         Choose(2);
                         yield return EnterDecode();
-                        Miss(2);
+                        Check(ReadCode() == location, "Patrol changed the location");
+                        Miss(2, wrong);
                         yield return Snapshot("02-wrong");
-                        Miss(1);
+                        Miss(1, wrong);
                     }
                     if (id == 4) yield return FailAndRetry(cardPoint);
                 }
+                string code = ReadCode();
                 if (id == 5)
                 {
-                    Type("E38");
+                    string partial = code.Substring(1);
+                    Type(partial);
                     CheckSubmit(false);
-                    Check(State.Input == "E38" && State.Position == 3, "Short code");
+                    Check(State.Input == partial && State.Position == 3, "Short code");
                     Type("\b\b\b");
                     Check(State.Input == "" && State.Position == 0, "Backspace from empty last slot");
                 }
                 else CheckSelection(id);
-                Type(Answers[id - 1]);
+                Type(code.ToLowerInvariant());
                 CheckSubmit(true);
-                Check(State.Input == Answers[id - 1], $"Typed value in stage {id}");
+                Check(State.Input == code, $"Typed value in stage {id}");
                 yield return Snapshot($"0{id}-playing");
                 Vector2 submitted = Click("Submit");
                 if (id == 5) ClickBlocked(submitted);
@@ -416,7 +427,7 @@ namespace PhantomThief
                 Click("Decode");
                 yield return null;
                 CheckDecoding(0);
-                Type(Answers[id - 1]);
+                Type(ReadCode());
                 Click("Submit");
                 yield return null;
                 Check(State.Phase == GamePhase.Unlocked && !State.ManualRead, "Unprompted route " + id);
@@ -456,60 +467,64 @@ namespace PhantomThief
             CheckMarks();
             yield return Snapshot("01-decode");
 
-            // C2 has the same '4' as A1 here. The other mark must not be crossed automatically.
-            Click("Mark-0-1");
-            CheckScratch(0, 1, true);
-            CheckScratch(2, 1, false);
-            Click("Mark-0-1");
-            CheckScratch(0, 1, false);
-            Click("Mark-0-1");
-            foreach (char key in "4G1\b") InputSystem.QueueTextEvent(keyboard, key);
+            // A slash is a manual note, even when another row has the same number.
+            int first = MarkFirstNumber();
+            for (int row = 1; row < 3; row++)
+            for (int col = 0; col < 4; col++)
+                if (Visible($"Mark-{row}-{col}")) CheckScratch(row, col, false);
+            Click($"Mark-0-{first}");
+            CheckScratch(0, first, false);
+            Click($"Mark-0-{first}");
+            foreach (char key in "0G1\b") InputSystem.QueueTextEvent(keyboard, key);
             yield return Settle();
-            Check(State.Input == "4" && State.Digit(1) == "" && State.Position == 1, "Advance or empty-slot Backspace");
-            Click("Mark-0-0");
+            Check(State.Input == "0" && State.Digit(1) == "" && State.Position == 1, "Leading zero or empty-slot Backspace");
+            int second = MarkFirstNumber();
             yield return Arrow(Key.LeftArrow, 0);
-            CheckScratch(0, 1, true);
+            CheckScratch(0, first, true);
             yield return Arrow(Key.RightArrow, 1);
-            CheckScratch(0, 0, true);
+            CheckScratch(0, second, true);
             Click("ClearMarks");
-            CheckScratch(0, 0, false);
-            Check(State.IsMarked(0, 0, 1) && State.Digit(0) == "4", "Clearing affected a different digit");
+            CheckScratch(0, second, false);
+            Check(State.IsMarked(0, 0, first) && State.Digit(0) == "0", "Clearing affected a different digit");
             Type("7aG");
-            Check(State.Input == "47A" && State.Position == 3, "Lowercase or invalid hex key");
-            Type("2");
+            Check(State.Input == "07A" && State.Position == 3, "Lowercase or invalid hex key");
+            Type("F");
             CheckSubmit(true);
             Type("\b");
-            Check(State.Position == 3 && State.Digit(3) == "" && State.Input == "47A", "Backspace on occupied slot");
+            Check(State.Position == 3 && State.Digit(3) == "" && State.Input == "07A", "Backspace on occupied slot");
             CheckSubmit(false);
-            Type("2");
+            // A correct code with an incorrect selection must still be rejected.
+            string correct = State.Current.answer;
+            Click("Digit-0");
+            Type(correct);
             CheckSubmit(true);
             yield return ManualFromBook();
             Click("Back");
             yield return Settle();
             CheckDecode(true);
             Type("0\b");
-            Check(State.Input == "47A2" && State.Attempts == 3, "Field changed code or attempts");
+            Check(State.Input == correct && State.Attempts == 3, "Field changed code or attempts");
             yield return ReadHints(2, "01-hint");
             yield return OpenExplore();
             yield return Inspect("shift", "00:02:00");
             yield return CloseExplore();
             Check(State.Selected(0) == 0 && State.Selected(1) == 0 && State.Selected(2) == 1 &&
-                  State.IsCrossed(1, 1) && State.IsMarked(0, 0, 1) && State.Input == "47A2" &&
+                  State.IsCrossed(1, 1) && State.IsMarked(0, 0, first) && State.Input == correct &&
                   State.Position == 3 && State.Attempts == 3, "Exploration changed pending decode state");
             yield return EnterDecode(3);
             for (int digit = 3; digit >= 0; --digit)
             {
                 Click("Digit-" + digit);
                 yield return null;
-                Check(State.Position == digit && State.Input == "47A2", "Slot click changed the code");
+                Check(State.Position == digit && State.Input == correct, "Slot click changed the code");
                 CheckMarks();
             }
-            CheckScratch(0, 1, true);
+            CheckScratch(0, first, true);
             Click("Submit");
             CheckMiss(2);
             Check(State.Selected(0) == 0 && State.Selected(1) == 0 && State.Selected(2) == 1 &&
                   State.IsCrossed(1, 1), "Wrong records changed selection or cross");
-            CheckScratch(0, 1, true);
+            CheckScratch(0, first, true);
             yield return Snapshot("01-wrong");
             Type("8");
             Click("Back");
@@ -518,9 +533,10 @@ namespace PhantomThief
             Check(State.Input == "8" && State.IsCrossed(1, 1), "Selection change erased input or cross");
             yield return EnterDecode();
             CheckMarks();
-            CheckScratch(0, 1, false);
+            CheckScratch(0, first, false);
             yield return Snapshot("01-example");
-            Type("47A3");
+            Check(ReadCode() == correct, "Gate marks changed after the wrong selection");
+            Type(Mistype(correct));
             Click("Submit");
             CheckMiss(1);
             CheckSelection(1);
@@ -646,9 +662,9 @@ namespace PhantomThief
             CheckNotes("shift", "plaques", "rail", "loading", "vaultPolicy", "ledger", "index");
         }
 
-        private IEnumerator RevisitBeforeTheft()
+        private IEnumerator RevisitBeforeTheft(string prefix, int markedColumn)
         {
-            Type("7D");
+            Type(prefix);
             Check(State.Position == 2, "Partial input");
             string feedback = State.Feedback;
             Click("Back");
@@ -681,10 +697,10 @@ namespace PhantomThief
             yield return null;
             yield return CloseExplore();
             CheckSelection(4);
-            Check(State.IsCrossed(0, 0) && State.Input == "7D" && State.Attempts == 2 && State.Feedback == feedback,
+            Check(State.IsCrossed(0, 0) && State.Input == prefix && State.Attempts == 2 && State.Feedback == feedback,
                 "Visit lost cross, digits, attempts or feedback");
             yield return EnterDecode(2);
-            Check(State.IsMarked(0, 0, 0), "Visit lost scratch mark");
+            Check(State.IsMarked(0, 0, markedColumn), "Visit lost scratch mark");
             yield return Snapshot("04-resume");
         }
 
@@ -697,7 +713,7 @@ namespace PhantomThief
             CheckNoTravel();
             CheckDecode(true);
             Check(!Visible("Hint") && !Visible("Book") && !Visible("Records") && !Visible("Folder") &&
-                  !Visible("Decoding") && !Shows("남은 기회") && !Shows("0E38"), "Premature controls or digits");
+                  !Visible("Decoding") && !Shows("남은 기회") && !Shows(State.Current.answer), "Premature controls or digits");
             for (int row = 0; row < 3; row++)
             {
                 var data = State.Current.cards[row];
@@ -727,22 +743,15 @@ namespace PhantomThief
             CheckMarks();
             Check(State.RemainingSeconds < 50, "Clock did not advance");
             yield return Snapshot("05-decode");
-            Click("Mark-0-0");
-            CheckScratch(0, 0, true);
-            for (int digit = 1; digit < 4; digit++)
-            {
-                Click("Digit-" + digit);
-                yield return null;
-                CheckMarks();
-            }
-            Click("Digit-0");
-            yield return null;
-            CheckScratch(0, 0, true);
-            Type("0E");
+            int first = MarkFirstNumber();
+            string original = ReadCode();
+            CheckScratch(0, first, true);
+            string prefix = original.Substring(0, 2);
+            Type(prefix);
             yield return PressKey(Key.Escape);
             double before = State.RemainingSeconds;
             start.onClick.Invoke();
-            Check(State.RemainingSeconds == before && State.Input == "0E" && State.Position == 2,
+            Check(State.RemainingSeconds == before && State.Input == prefix && State.Position == 2,
                 "Repeated start or escape key reset the puzzle");
             State.Elapse(State.RemainingSeconds - .05);
             yield return Settle();
@@ -754,19 +763,22 @@ namespace PhantomThief
             CheckFresh(5, true);
             yield return Snapshot("05-retry");
             yield return EnterDecode();
-            Click("Mark-0-0");
+            string retry = ReadCode();
+            Check(retry != original, "Timeout retry reused the hatch code");
+            first = MarkFirstNumber();
             State.Elapse(State.RemainingSeconds - 30);
             for (int i = 0; i < 2; i++)
             {
-                Type("0000");
+                Type(original);
                 Vector2 submit = Click("Submit");
                 ClickBlocked(submit);
                 Check(State.ClockRunning && State.Input == "" && State.Position == 0 &&
                       State.RemainingSeconds == 20 - i * 10 && Shows("10초 차감"), "Penalty or duplicate click");
-                CheckScratch(0, 0, true);
+                CheckScratch(0, first, true);
+                Check(ReadCode() == retry, "An incorrect submission rerolled the hatch");
             }
             yield return Snapshot("05-penalty");
-            Type("0E39");
+            Type(original);
             Click("Submit");
             yield return null;
             Check(State.Phase == GamePhase.Failed && State.HasRuby && State.RemainingSeconds == 0,
@@ -776,13 +788,16 @@ namespace PhantomThief
             yield return Settle();
             CheckFresh(5, true);
             yield return EnterDecode();
+            string last = ReadCode();
+            Check(last != retry, "Penalty retry reused the hatch code");
             for (int i = 0; i < 3; i++)
             {
-                Type("0E39");
+                Type(retry);
                 Click("Submit");
                 Check(State.ClockRunning && !State.CanSubmit, "Three misses must not cap escape attempts");
                 yield return null;
             }
+            Check(ReadCode() == last, "Hatch changed after three misses");
             CheckNotes(notes);
             CheckDecoding(0);
         }
@@ -790,14 +805,17 @@ namespace PhantomThief
         private IEnumerator FailAndRetry(Vector2 cardPoint)
         {
             const int id = 4;
-            Click("Mark-0-0");
-            Miss(2);
-            CheckScratch(0, 0, true);
-            yield return RevisitBeforeTheft();
-            Miss(1, "00");
-            CheckScratch(0, 0, true);
+            string code = ReadCode();
+            string wrong = Mistype(code);
+            int first = MarkFirstNumber();
+            Miss(2, wrong);
+            CheckScratch(0, first, true);
+            yield return RevisitBeforeTheft(code.Substring(0, 2), first);
+            Check(ReadCode() == code, "Visiting another room changed the case");
+            Miss(1, wrong.Substring(2));
+            CheckScratch(0, first, true);
             var notes = new List<string>(State.Notes).ToArray();
-            Type("0000");
+            Type(wrong);
             var submitPoint = Click("Submit");
             yield return Settle();
             Check(State.Phase == GamePhase.Failed && !State.HasRuby, "Failure and ruby");
@@ -818,9 +836,10 @@ namespace PhantomThief
             Click("Cross-A1");
             Check(!State.IsCrossed(0, 0), "Cross was not erased");
             yield return EnterDecode();
+            Check(ReadCode() == code, "Retry changed the case");
         }
 
-        private IEnumerator EmptyJournalRun()
+        private IEnumerator EmptyJournalRun(string previousGate)
         {
             // Skip at the invitation and decode before opening the manual.
             Click("Start");
@@ -833,9 +852,11 @@ namespace PhantomThief
             yield return ManualFromBook();
             Click("Cross-A1");
             yield return EnterDecode();
-            Miss(2);
-            Miss(1);
-            Type("0000");
+            string gate = ReadCode();
+            Check(gate != previousGate, "Gate reused the previous game's code");
+            Miss(2, previousGate);
+            Miss(1, Mistype(gate));
+            Type(previousGate);
             Click("Submit");
             yield return Settle();
             Click("Retry");
@@ -855,7 +876,9 @@ namespace PhantomThief
                 }
                 if (id < 5) Choose(id);
                 yield return EnterDecode();
-                Type(Answers[id - 1]);
+                string code = ReadCode();
+                if (id == 1) Check(code == gate, "Gate retry changed the code");
+                Type(code);
                 CheckSubmit(true);
                 Click("Submit");
                 yield return Settle();
@@ -1095,7 +1118,6 @@ namespace PhantomThief
             if (decode) CheckSubmit(true);
         }
 
-        private static readonly string[] Answers = { "47A2", "2067", "5C7F", "7DB3", "0E38" };
         private static readonly string[] Records = { "111", "212", "221", "122" };
 
         private static void Choose(int id)
@@ -1206,7 +1228,9 @@ namespace PhantomThief
             CheckSubmit(State.Input.Length == 4);
         }
 
-        private void Miss(int remaining, string digits = "0000")
+        private static string Mistype(string code) => code.Substring(0, 3) + (code[3] == '0' ? '1' : '0');
+
+        private void Miss(int remaining, string digits)
         {
             Type(digits);
             Click("Submit");
@@ -1257,23 +1281,56 @@ namespace PhantomThief
                 Check(!button.name.StartsWith("Inspect-", StringComparison.Ordinal), "Object exposed in field " + button.name);
         }
 
-        private void CheckMarks()
+        // Solve the four positions from the visible labels, independently of the stored solution.
+        private string ReadCode()
         {
-            for (int row = 0; row < 3; row++)
+            int previous = State.Position;
+            var code = new char[4];
+            for (int digit = 0; digit < code.Length; digit++)
+            {
+                if (State.Position != digit) Click("Digit-" + digit);
+                Check(State.Position == digit, $"Could not inspect digit {digit}");
+                code[digit] = CheckMarks();
+            }
+            if (State.Position != previous) Click("Digit-" + previous);
+            string result = new string(code);
+            Check(result == State.Current.answer, $"Displayed marks disagree with stage {State.Current.id}");
+            return result;
+        }
+
+        private char CheckMarks()
+        {
+            int sum = 0;
             for (int col = 0; col < 4; col++)
             {
-                int mask = State.DecodeRecord(row).marks[State.Position];
-                if (State.Current.id == 1 && State.Position == 0 && State.Selected(2) == 0)
-                    mask = new[] { 6, 3, 1 }[row];
                 int number = 8 >> col;
-                string name = $"Mark-{row}-{col}";
-                bool printed = (mask & number) != 0;
-                Check(Visible(name) == printed, $"Wrong printed slot at {name}");
-                if (!printed) continue;
-                var label = ButtonNamed(name).transform.Find("Value")?.GetComponent<Text>();
-                Check(label && label.text == number.ToString(), $"Incorrect number at {name}");
+                int count = 0;
+                for (int row = 0; row < 3; row++)
+                {
+                    string name = $"Mark-{row}-{col}";
+                    bool printed = Visible(name);
+                    Check(printed == State.DecodeRecord(row).HasDot(State.Position, col), $"Wrong printed slot at {name}");
+                    if (!printed) continue;
+                    var label = ButtonNamed(name).transform.Find("Value")?.GetComponent<Text>();
+                    Check(label && label.text == number.ToString(), $"Incorrect number at {name}");
+                    count++;
+                }
+                if (count % 2 != 0) sum += number;
             }
             Check(!Shows(State.Current.answer), "Displayed answer before typing");
+            return "0123456789ABCDEF"[sum];
+        }
+
+        private int MarkFirstNumber()
+        {
+            for (int col = 0; col < 4; col++)
+            {
+                if (!Visible($"Mark-0-{col}")) continue;
+                Click($"Mark-0-{col}");
+                CheckScratch(0, col, true);
+                return col;
+            }
+            throw new InvalidOperationException($"Empty first record at position {State.Position}");
         }
 
         private void CheckScratch(int row, int column, bool expected)

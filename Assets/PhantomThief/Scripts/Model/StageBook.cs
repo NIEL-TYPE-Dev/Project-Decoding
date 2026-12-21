@@ -132,6 +132,17 @@ namespace PhantomThief
         public string answer, solution;
 
         public RecordCardData Card(int row, int column) => cards[row * 2 + column];
+
+        // The story and deduction rules are read-only. Only the lock is session-specific.
+        internal Stage CopyForPlay()
+        {
+            var copy = (Stage)MemberwiseClone();
+            copy.cards = Array.ConvertAll(cards, c => new RecordCardData
+            {
+                id = c.id, info = c.info, marks = (int[])c.marks.Clone()
+            });
+            return copy;
+        }
     }
 
     [Serializable]
@@ -148,6 +159,13 @@ namespace PhantomThief
         public ScreenFlow screenFlow;
         public GuideRules guide;
         public ExplorationRules exploration;
+
+        internal StageBook CopyForPlay()
+        {
+            var copy = (StageBook)MemberwiseClone();
+            copy.stages = Array.ConvertAll(stages, stage => stage.CopyForPlay());
+            return copy;
+        }
 
         public Evidence Source(string id)
         {

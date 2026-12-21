@@ -75,7 +75,7 @@ namespace PhantomThief
             root.SetActive(game.PreparingEscape);
             if (!game.PreparingEscape) return;
             emptyCase.alpha = game.Retried ? 0 : 1;
-            alarm.text = game.Retried ? "경비원이 가까워진다. 한 번 더 해 보자." :
+            alarm.text = game.Retried ? "“표식이 바뀌었군. 새 암호를 풀어야겠어.”" :
                 "경보 발생   ·   “……뭐야? 분명 제대로 열었는데?”";
         }
 

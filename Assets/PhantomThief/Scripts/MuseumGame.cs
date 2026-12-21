@@ -31,7 +31,16 @@ namespace PhantomThief
         private void Awake()
         {
             Application.targetFrameRate = 60;
-            Session = new GameSession(StageBook.Parse(stageData.text));
+            var book = StageBook.Parse(stageData.text);
+#if MUSEUM_PLAYTEST || UNITY_EDITOR
+            var args = System.Environment.GetCommandLineArgs();
+            int seedIndex = System.Array.IndexOf(args, "-museumSeed") + 1;
+            if (System.Array.IndexOf(args, "-museumTest") >= 0 && seedIndex > 0 &&
+                seedIndex < args.Length && int.TryParse(args[seedIndex], out int seed))
+                Session = new GameSession(book, seed);
+            else
+#endif
+                Session = new GameSession(book);
             ui = new MuseumUI();
             chimes = new Chimes(gameObject.AddComponent<AudioSource>());
 
