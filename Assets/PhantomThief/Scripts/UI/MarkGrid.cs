@@ -77,9 +77,9 @@ namespace PhantomThief
             }
             clear = ui.Secondary(panel, "ClearMarks", "빗금 지우기", 651, 17, 148, 47,
                 () => { game.ClearMarks(); changed(); }, 17);
-            Box(panel, 25, 420, 366, 1, Line);
-            Diamond(panel, 412, 420, 12, Gold);
-            Box(panel, 433, 420, 364, 1, Line);
+            Box(panel, 25, 425, 110, 1, Line);
+            ui.Label(panel, HexDigit.Legend, 139, 396, 544, 58, 23, Gold, MiddleCenter, true, ui.Mono);
+            Box(panel, 687, 425, 110, 1, Line);
 
             var entry = Box(root, 891, 105, 341, 460, Hex(0x192b44), 15, Line, 1.5f, .15f).transform;
             inputLabel = ui.Label(entry, "", 25, 32, 291, 54, 24, Gold, MiddleCenter, true);
@@ -91,7 +91,7 @@ namespace PhantomThief
                 Clickable(boxes[i], "Digit-" + i, () => { game.SelectDigit(index); changed(); });
                 values[i] = ui.Label(boxes[i].transform, "", 0, -2, 65, 88, 40, Paper, MiddleCenter, true, ui.Mono);
             }
-            ui.Label(entry, "숫자 키로 입력   ·   ←  →  자리 이동\nBackspace로 지우기",
+            ui.Label(entry, "16진수 한 자리씩 입력   ·   0~9, A~F\n←  →  자리 이동   ·   Backspace 삭제",
                 12, 263, 317, 70, 17, Muted, MiddleCenter).lineSpacing = 1.35f;
             feedback = ui.Label(entry, "", 12, 342, 317, 91, 18, Coral, MiddleCenter, true);
             feedback.lineSpacing = 1.32f;

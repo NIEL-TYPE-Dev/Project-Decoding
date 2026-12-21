@@ -5,6 +5,18 @@ using UnityEngine;
 
 namespace PhantomThief
 {
+    // Each of the four positions represents a separate 8/4/2/1 group.
+    internal static class HexDigit
+    {
+        private const string Symbols = "0123456789ABCDEF";
+        public const string Legend = "10=A   11=B   12=C   13=D   14=E   15=F";
+
+        public static char Symbol(int value) => Symbols[value];
+        public static bool IsSymbol(char key) => Symbols.IndexOf(key) >= 0;
+        public static bool IsInput(char key) => IsSymbol(key) || (key >= 'a' && key <= 'f');
+        public static char Normalize(char key) => char.ToUpperInvariant(key);
+    }
+
     [Serializable]
     public sealed class RecordCardData
     {
@@ -156,7 +168,7 @@ namespace PhantomThief
             const string sample = @"""example""\s*:\s*\[\s*" + row + @"(?:\s*,\s*" + row + @")*\s*\]";
             flat = Regex.Replace(flat, sample, m => Regex.Replace(m.Value, row, PracticeMarks));
             var book = JsonUtility.FromJson<StageBook>(flat);
-            if (book == null || book.version != "0.22" || book.stages?.Length != 5 ||
+            if (book == null || book.version != "0.23" || book.stages?.Length != 5 ||
                 book.roles?.Length != 3 || Array.Exists(book.roles, string.IsNullOrWhiteSpace) ||
                 book.weights?.Length != 4 || book.weights[0] != 8 || book.weights[1] != 4 ||
                 book.weights[2] != 2 || book.weights[3] != 1 ||
@@ -164,7 +176,7 @@ namespace PhantomThief
                 book.submit.attempts != 3 || book.submit.requiresSourceRead ||
                 book.submit.escapeSeconds != 50 || book.submit.penaltySeconds != 10 ||
                 book.submit.screen != "decode" || !book.submit.onlyOnExplicitSubmit)
-                throw new FormatException("v0.22 스테이지 구성과 제출 규칙을 확인하세요.");
+                throw new FormatException("v0.23 스테이지 구성과 제출 규칙을 확인하세요.");
 
             for (int i = 0; i < book.stages.Length; i++)
                 ValidateStage(book.stages[i], i + 1);
@@ -198,7 +210,7 @@ namespace PhantomThief
                 Array.Exists(stage.hints, hint => hint == null || string.IsNullOrWhiteSpace(hint.line) ||
                     hint.requires == null) ||
                 (!fixedMarks && (stage.hints[0].requires.Length != 0 || string.IsNullOrWhiteSpace(stage.nextLabel))) ||
-                stage.answer?.Length != 4 || !Array.TrueForAll(stage.answer.ToCharArray(), c => c >= '0' && c <= '9') ||
+                stage.answer?.Length != 4 || !Array.TrueForAll(stage.answer.ToCharArray(), HexDigit.IsSymbol) ||
                 stage.correctCards?.Length != (fixedMarks ? 0 : 3) || stage.cards?.Length != 3 * cardsPerRow ||
                 string.IsNullOrWhiteSpace(stage.art) || stage.recordLabels?.Length != 3 ||
                 Array.Exists(stage.recordLabels, string.IsNullOrWhiteSpace) ||
@@ -247,8 +259,8 @@ namespace PhantomThief
                 throw new FormatException("조사 수첩 규칙을 확인하세요.");
 
             if (guide == null || guide.source != "manual" || guide.example?.Length != 3 ||
-                guide.example[0] != (8 | 4 | 1) || guide.example[1] != (8 | 2) || guide.example[2] != 1 ||
-                !guide.blockBackground || guide.showPersistentRule || guide.result != 6)
+                guide.example[0] != (8 | 4 | 1) || guide.example[1] != (8 | 2) || guide.example[2] != (8 | 1) ||
+                !guide.blockBackground || guide.showPersistentRule || guide.result != 14)
                 throw new FormatException("보안 매뉴얼과 해독 훈련 기록을 확인하세요.");
         }
 

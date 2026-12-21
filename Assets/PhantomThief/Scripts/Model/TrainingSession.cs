@@ -36,13 +36,13 @@ namespace PhantomThief
         {
             if (guide == null || Solved) return;
             if (key == '\b') Input = string.Empty;
-            else if (key >= '0' && key <= '9') Input = key.ToString();
+            else if (HexDigit.IsInput(key)) Input = HexDigit.Normalize(key).ToString();
         }
 
         public void Submit()
         {
             if (guide == null || Solved || Input.Length == 0) return;
-            Solved = Input[0] - '0' == guide.result;
+            Solved = Input[0] == HexDigit.Symbol(guide.result);
             if (Solved) return;
             Mistakes++;
             Input = string.Empty;

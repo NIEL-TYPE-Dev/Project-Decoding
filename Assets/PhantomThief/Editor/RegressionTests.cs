@@ -162,7 +162,7 @@ namespace PhantomThief
                     "Duplicate hatch submission or wrong cost");
                 if (win)
                 {
-                    Check(game.Phase == GamePhase.Unlocked && game.Input == "0638" && !game.ClockRunning &&
+                    Check(game.Phase == GamePhase.Unlocked && game.Input == "0E38" && !game.ClockRunning &&
                         !game.Elapse(50) && game.RemainingSeconds == seconds, "Escape failed or clock still running");
                 }
                 else if (seconds == 0)
@@ -204,7 +204,9 @@ namespace PhantomThief
             if (wrongDigit)
             {
                 int slot = random.Next(4);
-                code[slot] = (char)('0' + (code[slot] - '0' + random.Next(1, 10)) % 10);
+                const string alphabet = "0123456789ABCDEF";
+                int wrong = (alphabet.IndexOf(code[slot]) + random.Next(1, alphabet.Length)) % alphabet.Length;
+                code[slot] = alphabet[wrong];
             }
             int detour = random.Next(4);
             foreach (int slot in Shuffled(4))
@@ -242,7 +244,7 @@ namespace PhantomThief
                         Crosses() == 0 && Marks() == marks && game.Position == slot, "Hatch allowed investigation");
                 }
                 else VisitAndResume();
-                game.Type(code[slot]);
+                game.Type(char.ToLowerInvariant(code[slot]));
             }
             Check(game.CanSubmit && game.Input == new string(code), "Edited code or slot order");
         }

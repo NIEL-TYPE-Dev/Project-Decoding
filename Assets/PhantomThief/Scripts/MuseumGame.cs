@@ -117,7 +117,7 @@ namespace PhantomThief
             }
             if (!Session.Decoding || puzzle.Reading) return;
             if (character == '\b') Session.Backspace();
-            else if (character >= '0' && character <= '9') Session.Type(character);
+            else if (HexDigit.IsInput(character)) Session.Type(character);
             else return;
             puzzle.ShowInput();
             chimes.Key();

@@ -36,16 +36,20 @@ namespace PhantomThief
                     if (!book.guide.HasMark(r, c)) continue;
                     float x = 187 + 72 * c;
                     ui.Label(example, w.ToString(), x, y, 52, 48, 30, Paper, MiddleCenter, true, ui.Mono);
-                    if (w == 8 || w == 1) Stroke(example, x + 26, y + 24, 48, 39, Coral, 3.5f);
+                    if ((w == 8 && r < 2) || w == 1)
+                        Stroke(example, x + 26, y + 24, 48, 39, Coral, 3.5f);
                 }
             }
             Box(example, 474, 23, 1, 150, Line);
-            ui.Label(example, "8과 1을 한 쌍씩 지우면\n4와 2가 남는다.", 500, 27, 282, 78, 19, Paper,
+            ui.Label(example, "8과 1을 한 쌍씩 지운다.\n8은 세 개라 하나가 남는다.", 492, 11, 300, 72, 19, Paper,
                 MiddleCenter).lineSpacing = 1.2f;
-            ui.Label(example, "4  +  2  =  " + book.guide.result, 495, 107, 295, 57, 31, Gold, MiddleCenter, true, ui.Mono);
-            ui.Label(sheet, "기록에 직접 빗금을 그어도 좋다. 왼쪽부터 한 자리씩 같은 방법으로 읽는다.",
-                43, 413, 802, 82, 19, Paper);
+            ui.Label(example, "8 + 4 + 2 = " + book.guide.result, 492, 82, 300, 54, 29, Paper, MiddleCenter, true, ui.Mono);
+            ui.Label(example, $"{book.guide.result}를 {HexDigit.Symbol(book.guide.result)}로 입력",
+                492, 135, 300, 43, 24, Gold, MiddleCenter, true);
+            ui.Label(sheet, "16진수 한 자리", 43, 417, 209, 65, 20, Muted, MiddleLeft, true);
+            ui.Label(sheet, HexDigit.Legend, 254, 417, 593, 65, 25, Gold, MiddleRight, true, ui.Mono);
             Box(sheet, 41, 499, 808, 1, Line);
+            ui.Label(sheet, "왼쪽부터 한 칸에 한 글자씩 입력한다.", 43, 529, 544, 66, 19, Paper);
             ui.ActionButton(sheet, "CloseManual", "수첩으로", 609, 529, 240, 66, close, out _);
         }
     }

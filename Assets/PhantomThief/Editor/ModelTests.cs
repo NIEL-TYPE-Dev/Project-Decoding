@@ -13,11 +13,12 @@ namespace PhantomThief
 
         internal static StageBook RunChecks()
         {
-            var asset = AssetDatabase.LoadAssetAtPath<TextAsset>("Assets/PhantomThief/Data/Stages-v0.22.json");
-            Require(asset != null, "Missing v0.22 stage data");
+            var asset = AssetDatabase.LoadAssetAtPath<TextAsset>("Assets/PhantomThief/Data/Stages-v0.23.json");
+            Require(asset != null, "Missing v0.23 stage data");
             var book = StageBook.Parse(asset.text);
             Require(book.submit.escapeSeconds == 50 && book.submit.penaltySeconds == 10, "Escape timer settings");
             CheckTraining(book);
+            CheckHexInput(book);
             CheckRecords(book);
             CheckHatchRecords(book);
             CheckEvidence(book);
@@ -94,7 +95,8 @@ namespace PhantomThief
 
         private static void CheckTraining(StageBook book)
         {
-            string[] rows = { "1101", "1010", "0001" };
+            Require(book.guide.result == 14, "Practice must teach 14 as E");
+            string[] rows = { "1101", "1010", "1001" };
             for (int row = 0; row < 3; row++)
             for (int col = 0; col < 4; col++)
                 Require(book.guide.HasMark(row, col) == (rows[row][col] == '1'), "Practice mark order");
@@ -146,12 +148,12 @@ namespace PhantomThief
                 }
                 if (route == "marked" || route == "unmarked")
                 {
-                    practice.Type('6');
+                    practice.Type(route == "marked" ? 'e' : 'E');
                     practice.Submit();
                     practice.Type('9');
                     practice.ToggleMark(0, 1);
                     practice.Submit();
-                    Require(practice.Solved && practice.Input == "6" && !practice.IsMarked(0, 1) &&
+                    Require(practice.Solved && practice.Input == "E" && !practice.IsMarked(0, 1) &&
                         game.Phase == GamePhase.Training, "Practice success must wait for entry");
                 }
                 game.StartGame();
@@ -168,17 +170,44 @@ namespace PhantomThief
             }
         }
 
+        private static void CheckHexInput(StageBook book)
+        {
+            var game = new GameSession(book);
+            game.StartTraining();
+            var practice = game.Training;
+            var lockGame = AtStage(book, 1);
+            SelectCorrect(lockGame);
+            Require(lockGame.StartDecode(), "Cannot open gate to test hex input");
+
+            foreach (char key in "0123456789AaBbCcDdEeFf")
+            {
+                string expected = char.ToUpperInvariant(key).ToString();
+                practice.Type(key);
+                lockGame.Type(key);
+                Require(practice.Input == expected && lockGame.Input == expected && lockGame.Position == 1,
+                    $"Hex input {key} was not normalized to {expected}");
+                lockGame.Backspace();
+            }
+            foreach (char key in "GgZz/:@' ")
+            {
+                practice.Type(key);
+                lockGame.Type(key);
+                Require(practice.Input == "F" && lockGame.Input == "" && lockGame.Position == 0,
+                    $"Invalid hex input {key} altered a slot");
+            }
+        }
+
         private static void CheckRecords(StageBook book)
         {
-            string[] answers = { "4752", "2067", "5475", "7503" };
+            string[] answers = { "47A2", "2067", "5C7F", "7DB3" };
             string[] solutions = { "A1B1C1", "A2B1C2", "A2B2C1", "A1B2C2" };
             // Each hex digit represents one group of 8/4/2/1 marks.
             string[] marks =
             {
-                "69A3 5CC2 3CCD 7DEB 123C 736D",
+                "6953 5CC2 3CCD 7DEB 123C 736D",
                 "48D2 59E3 AA5C 9838 C6EE D3D8",
-                "7C84 6DB5 8529 A36A 9AAA C9CB",
-                "94B6 85E7 582B 3C39 EE99 DD8C"
+                "7C84 65BF 8529 A36A 9AAA C9CB",
+                "94B6 85E7 582B 3489 EE99 DD8C"
             };
             int[][] remaining =
             {
@@ -230,7 +259,7 @@ namespace PhantomThief
             string[] origins = { "야간 보안 보고서", "전자 잠금 기록", "현장 인증 표식" };
             int[][] expected =
             {
-                new[] { 8, 13, 9, 7 }, new[] { 14, 7, 1, 13 }, new[] { 6, 12, 11, 2 }
+                new[] { 8, 5, 9, 7 }, new[] { 14, 7, 1, 13 }, new[] { 6, 12, 11, 2 }
             };
             for (int row = 0; row < 3; ++row)
             {
@@ -238,8 +267,8 @@ namespace PhantomThief
                 Require(card.info == "K-27 " + origins[row] && hatch.recordLabels[row] == origins[row] &&
                     card.marks.SequenceEqual(expected[row]), $"Hatch source or marks in row {row}");
             }
-            Require(ReadMarks(book, hatch.cards[0], hatch.cards[1], hatch.cards[2]) == "0638" &&
-                hatch.answer == "0638", "Hatch marks must yield the four-digit code including the leading zero");
+            Require(ReadMarks(book, hatch.cards[0], hatch.cards[1], hatch.cards[2]) == "0E38" &&
+                hatch.answer == "0E38", "Hatch marks must yield the four-digit code including the leading zero");
         }
 
         // The answer calculation only runs in the editor. Check the visible numerals against the stored mark values.
@@ -254,9 +283,9 @@ namespace PhantomThief
                     int occurrences = (a.HasDot(g, j) ? 1 : 0) + (b.HasDot(g, j) ? 1 : 0) + (c.HasDot(g, j) ? 1 : 0);
                     if (occurrences == 1 || occurrences == 3) digit += book.weights[j];
                 }
-                Require(digit <= 9 && digit == (a.marks[g] ^ b.marks[g] ^ c.marks[g]),
+                Require(digit <= 15 && digit == (a.marks[g] ^ b.marks[g] ^ c.marks[g]),
                     $"Invalid digit {g + 1} of {a.id}, {b.id}, {c.id}");
-                code += (char)('0' + digit);
+                code += digit.ToString("X");
             }
             return code;
         }
@@ -328,7 +357,7 @@ namespace PhantomThief
                 records[2].info.Contains("점 검출") && records[3].info.Contains("바늘 검출") &&
                 records[4].info == "R-17" && records[5].info == "R-24", "Case directions, sensors and reports");
             Expect("hatchRule", "야간 보안 보고서", "전자 잠금 기록", "실내 조작반", "현장 인증 표식");
-            Require(!book.sources.Any(source => source.id == "hatch" || source.text.Contains("0638")),
+            Require(!book.sources.Any(source => source.id == "hatch" || source.text.Contains("0E38")),
                 "The hatch is not a collectible clue");
         }
 
@@ -449,7 +478,7 @@ namespace PhantomThief
                 game.Visit(1);
                 game.Inspect("shift");
                 Require(!game.IsAway && game.StartDecode(), $"Hatch entry on path {path}");
-                Submit(game, "0638");
+                Submit(game, "0E38");
                 Require(game.Phase == GamePhase.Unlocked && game.Notes.SequenceEqual(notes),
                     $"Hatch changed notebook or failed on path {path}");
             }
@@ -477,7 +506,7 @@ namespace PhantomThief
                     game.Next();
                 }
                 Require(game.StartDecode(), "Hatch should not require any investigation or selection");
-                Submit(game, "0638");
+                Submit(game, "0E38");
                 game.FinishEscape();
                 Require(game.Phase == GamePhase.Ending && game.HasRuby && !game.CanExplore && game.Notes.Count == 0,
                     "Unassisted ending");
@@ -502,20 +531,20 @@ namespace PhantomThief
             game.ClearMarks();
             Require(!game.IsMarked(0, 0, 2) && game.IsMarked(0, 1, 0), "Clear only current digit");
             game.SelectDigit(1);
-            Type(game, "752");
+            Type(game, "7a2");
             game.SelectDigit(1);
             game.Backspace();
-            Require(game.Position == 1 && game.Digit(1) == "" && game.Digit(2) == "5" &&
+            Require(game.Position == 1 && game.Digit(1) == "" && game.Digit(2) == "A" &&
                     game.Digit(3) == "2" && !game.CanSubmit, "Keep nonadjacent digits");
             game.Backspace();
             Require(game.Position == 0 && game.Digit(0) == "", "Backspace from blank slot");
             Type(game, "47");
             game.BackToInvestigation();
             Require(!game.CanSubmit && game.StartDecode() && game.CanSubmit && game.Position == 2 &&
-                    game.Input == "4752" && game.IsMarked(0, 1, 0), "Same selection must resume");
+                    game.Input == "47A2" && game.IsMarked(0, 1, 0), "Same selection must resume");
             game.BackToInvestigation();
             game.Toggle(2, 0);
-            Require(game.Selected(2) == -1 && !game.CanDecode && game.Input == "4752" &&
+            Require(game.Selected(2) == -1 && !game.CanDecode && game.Input == "47A2" &&
                     game.Position == 0 && !game.IsMarked(0, 1, 0), "Deselect clears only scratch");
             game.Toggle(2, 1);
             game.StartDecode();
@@ -550,27 +579,27 @@ namespace PhantomThief
             game.Inspect("keyRule");
             game.Toggle(2, 0);
             game.ToggleMark(1, 0, 2);
-            Type(game, "4752");
+            Type(game, "47A2");
             Require(game.CanSubmit && game.IsCrossed(0, 0) && game.Notes.Count == 1, "Crossed candidate");
             game.Submit();
             game.Submit();
             Require(game.Decoding && game.Attempts == 2 && game.Position == 0 && game.Input == "" &&
                 game.Selected(2) == 1 && game.IsMarked(1, 0, 2) &&
                 game.Feedback == "잠금이 풀리지 않습니다. 남은 기회 2회", "Wrong card or duplicate submit");
-            Type(game, "4753");
+            Type(game, "47A3");
             game.BackToInvestigation();
             game.Toggle(2, 0);
-            Require(game.Input == "4753" && !game.IsMarked(1, 0, 2) && game.IsCrossed(0, 0) && game.Position == 0,
+            Require(game.Input == "47A3" && !game.IsMarked(1, 0, 2) && game.IsCrossed(0, 0) && game.Position == 0,
                 "Combo change");
             Require(game.StartDecode() && game.CanSubmit && !game.ManualRead, "Automatic manual after change");
             game.ReadManual();
             game.Submit();
             Require(game.Attempts == 1 && game.Feedback == "잠금이 풀리지 않습니다. 남은 기회 1회", "Wrong digits");
-            Submit(game, "4752");
+            Submit(game, "47A2");
             game.Backspace();
             game.Toggle(0, 0);
             game.FinishEscape();
-            Require(game.Phase == GamePhase.Unlocked && game.Selected(0) == 0 && game.Input == "4752", "Unlocked input");
+            Require(game.Phase == GamePhase.Unlocked && game.Selected(0) == 0 && game.Input == "47A2", "Unlocked input");
             game.Next();
             game.Next();
             CheckReset(game, 2);
@@ -588,7 +617,7 @@ namespace PhantomThief
                 "Seal and ledger revisit");
             SelectCorrect(game);
             game.StartDecode();
-            Submit(game, "5475");
+            Submit(game, "5C7F");
             Require(!game.HasRuby, "Ruby acquired before opening case");
             game.Next();
             CheckCase(game);
@@ -602,12 +631,12 @@ namespace PhantomThief
                 "Hatch preparation allowed revisiting the case or blocked decoding");
             Require(!game.Elapse(0.25) && !game.StartDecode() && game.RemainingSeconds == 49.75,
                 "Repeated start restarted the timer");
-            Submit(game, "638");
-            Require(!game.CanSubmit && game.Input == "638" && game.RemainingSeconds == 49.75, "Short code");
+            Submit(game, "E38");
+            Require(!game.CanSubmit && game.Input == "E38" && game.RemainingSeconds == 49.75, "Short code");
             for (int i = 0; i < 4; i++) game.Backspace();
-            Type(game, "0638");
+            Type(game, "0E38");
             game.Backspace();
-            Require(!game.CanSubmit && game.Input == "063", "Backspace and leading zero");
+            Require(!game.CanSubmit && game.Input == "0E3", "Backspace and leading zero");
             Submit(game, "8");
             game.Submit();
             game.Next();
@@ -678,14 +707,14 @@ namespace PhantomThief
             game.Toggle(1, 0);
             game.Toggle(2, 1);
             game.StartDecode();
-            Submit(game, "7503");
+            Submit(game, "7DB3");
             Require(game.Decoding && game.Attempts == 2 && !game.HasRuby, "Wrong sensor with correct code");
             game.BackToInvestigation();
             game.Toggle(1, 1);
             game.ToggleCross(1, 0);
             game.StartDecode();
             game.ToggleMark(1, 0, 2);
-            Type(game, "75");
+            Type(game, "7D");
             string feedback = game.Feedback;
             game.Visit(2);
             game.RotateAppraisal(0);
@@ -731,7 +760,7 @@ namespace PhantomThief
             game.ReturnToLock();
             game.StartDecode();
             Require(!game.IsAway && game.Current.id == 4 && game.Attempts == 2 && game.IsRotated(1) &&
-                game.Position == 2 && game.Input == "75" && game.IsCrossed(1, 0) && game.IsMarked(1, 0, 2) &&
+                game.Position == 2 && game.Input == "7D" && game.IsCrossed(1, 0) && game.IsMarked(1, 0, 2) &&
                 game.Selected(1) == 1 && game.Feedback == feedback, "Return from cart after rotation");
             Submit(game, "00");
             Submit(game, "0000");
@@ -739,7 +768,7 @@ namespace PhantomThief
             game.Toggle(1, 0);
             game.ToggleCross(1, 0);
             game.ToggleMark(1, 0, 2);
-            Submit(game, "7503");
+            Submit(game, "7DB3");
             game.Next();
             game.FinishEscape();
             game.Restart();
@@ -751,7 +780,7 @@ namespace PhantomThief
             Require(game.IsCrossed(1, 0) && game.Notes.Count == before + 2 && game.ManualRead, "Retry preservation");
             SelectCorrect(game);
             game.StartDecode();
-            Submit(game, "7503");
+            Submit(game, "7DB3");
             game.Submit();
             Require(game.Phase == GamePhase.Unlocked && !game.HasRuby && !game.Elapse(60) && !game.IsTimed,
                 "The case must reveal the needle before taking the ruby");
@@ -767,10 +796,10 @@ namespace PhantomThief
             game.ToggleMark(0, 0, 1); // Blank on the first row.
             game.ToggleMark(1, 0, 2);
             game.ToggleMark(2, 0, 1);
-            Type(game, "06");
+            Type(game, "0E");
             game.ToggleMark(0, 2, 3);
             CheckHatchRestrictions(game);
-            Require(game.Decoding && game.Input == "06" && game.Position == 2 && game.IsMarked(0, 2, 3) &&
+            Require(game.Decoding && game.Input == "0E" && game.Position == 2 && game.IsMarked(0, 2, 3) &&
                 !game.IsMarked(0, 0, 1), "Hatch navigation changed input or annotations");
             game.ClearMarks();
             Require(!game.IsMarked(0, 2, 3) && game.IsMarked(0, 0, 0) && game.IsMarked(1, 0, 2) &&
@@ -779,9 +808,9 @@ namespace PhantomThief
             game.Submit();
             Require(game.RemainingSeconds == 40 && game.Input == "" && game.Position == 0 &&
                 game.IsMarked(0, 0, 0) && !game.StartDecode(), "Duplicate penalty or lost scratch marks");
-            Submit(game, "1638");
+            Submit(game, "1E38");
             Require(game.RemainingSeconds == 30, "Second penalty");
-            Submit(game, "0637");
+            Submit(game, "0E37");
             Require(game.RemainingSeconds == 20 && game.Attempts == 0 && game.ClockRunning,
                 "Third miss must deduct ten seconds without ending the run");
             Submit(game, "0000");
@@ -800,14 +829,14 @@ namespace PhantomThief
             Require(game.StartDecode() && !game.Elapse(39), "Clock before 11s penalty");
             Submit(game, "0000");
             Require(game.Decoding && game.RemainingSeconds == 1, "11s penalty boundary");
-            Type(game, "0638");
+            Type(game, "0E38");
             Require(game.CanSubmit && game.Elapse(1) && !game.Elapse(1), "Expiry must trigger exactly once");
             CheckExpired(game);
 
             Require(game.StartDecode() && game.Elapse(51), "Natural expiry without submission");
             CheckExpired(game);
             Require(game.StartDecode() && !game.Elapse(49.875), "Last fraction of a second");
-            Submit(game, "0638");
+            Submit(game, "0E38");
             Require(game.Phase == GamePhase.Unlocked && !game.ClockRunning && !game.Elapse(1) &&
                 game.RemainingSeconds == 0.125, "A correct code with time left must stop the clock");
         }
@@ -834,7 +863,7 @@ namespace PhantomThief
             CheckHatchRestrictions(game);
             game.ToggleMark(0, 0, 0);
             game.SelectDigit(3);
-            Submit(game, "0638");
+            Submit(game, "0E38");
             Require(!game.Elapse(120) && !game.IsMarked(0, 0, 0) && !game.IsMarked(1, 0, 2),
                 "Preparation allowed input, retained marks or consumed time");
             CheckReset(game, 5);

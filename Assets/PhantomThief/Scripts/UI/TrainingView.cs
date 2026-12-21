@@ -19,7 +19,7 @@ namespace PhantomThief
         private readonly Plate slot;
         private readonly Button submit;
         private readonly GameObject skip, proceed, placeholder;
-        private bool showError, secondPrompt;
+        private bool showError;
 
         public TrainingView(MuseumUI ui, Transform parent, GameSession session, Action start, Chimes chimes)
         {
@@ -60,7 +60,7 @@ namespace PhantomThief
 
             var entry = Box(page, 584, 466, 648, 98, Blue, 12, Line, 1.5f, .13f).transform;
             entryTitle = ui.Label(entry, "", 26, 8, 460, 42, 22, Paper, MiddleLeft, true);
-            instruction = ui.Label(entry, "", 26, 47, 491, 38, 17, Muted);
+            instruction = ui.Label(entry, "", 26, 47, 491, 38, 21, Gold, MiddleLeft, true, ui.Mono);
             slot = Box(entry, 528, 9, 98, 80, Night, 10, Gold, 2);
             input = ui.Label(slot.transform, "", 0, -2, 98, 80, 45, Gold, MiddleCenter, true, ui.Mono);
             input.name = "PracticeInput";
@@ -75,15 +75,13 @@ namespace PhantomThief
 
         public void Begin()
         {
-            showError = secondPrompt = false;
+            showError = false;
             Refresh();
         }
 
         private void Toggle(int row, int col)
         {
-            bool firstDone = practice.FirstPairDone;
             practice.ToggleMark(row, col);
-            secondPrompt = !firstDone && practice.FirstPairDone;
             showError = false;
             chimes.Key();
             Refresh();
@@ -91,7 +89,7 @@ namespace PhantomThief
 
         public void Type(char key)
         {
-            if (practice.Solved || (key != '\b' && (key < '0' || key > '9'))) return;
+            if (practice.Solved || (key != '\b' && !HexDigit.IsInput(key))) return;
             practice.Type(key);
             chimes.Key();
             Refresh();
@@ -113,10 +111,14 @@ namespace PhantomThief
             if (practice.Solved) return "됐어. 실전에선 이렇게 한 자리씩 네 번이면 돼.";
             if (showError) return practice.Mistakes == 1
                 ? "같은 숫자를 하나만 지우진 않았나?\n두 개가 한 쌍이야."
-                : "A와 C에도 같은 숫자가 보이네.";
+                : "A와 C에서 1을 한 쌍 지워 봐.\n8은 세 개니까 하나가 남아.";
             if (!practice.FirstPairDone)
-                return "같은 숫자는 두 개씩 지우고, 남은 수를 더해.\n우선 8 두 개를 눌러 볼까?";
-            return secondPrompt ? "아직 한 쌍이 더 남았네." : "남은 수를 더해서 한 칸에 적어 봐.";
+                return "같은 숫자를 두 개씩 지우고 남은 수를 더해.\n금색 테두리의 8 두 개를 눌러 봐.";
+            if (!practice.IsMarked(0, 0) || !practice.IsMarked(1, 0))
+                return "8은 세 개니까 하나가 남아.\nA와 B의 8을 한 쌍 지워 봐.";
+            if (!practice.IsMarked(0, 3) || !practice.IsMarked(2, 3))
+                return "아직 한 쌍이 더 남았네.\n세 번째 8은 그대로 두고 다른 쌍을 찾아봐.";
+            return "남은 수를 더해 봐. 합이 10 이상이면\n표에서 그 값에 맞는 글자를 찾아 입력해.";
         }
 
         private void Refresh()
@@ -126,15 +128,17 @@ namespace PhantomThief
             dialogue.text = open ? "“이제 정문으로 가 볼까?”" : "“잠깐, 손이 기억하고 있나 볼까?”";
             tip.text = Hint();
             tip.color = open ? Green : showError ? Coral : Paper;
-            heading.text = open ? "" : "숫자를 누르면 빗금을 긋거나 지울 수 있어요.";
+            heading.text = open ? "" : "숫자 클릭으로 빗금 표시   ·   Backspace로 입력 삭제";
             for (int r = 0; r < 3; r++)
             for (int c = 0; c < 4; c++)
                 cells[r, c].Show(guide.HasMark(r, c), practice.IsMarked(r, c),
                     !open && !practice.FirstPairDone && c == 0 && r < 2, !open);
 
-            entryTitle.text = open ? "자물쇠가 열렸습니다" : "암호 한 자리";
+            entryTitle.text = open ? "자물쇠가 열렸습니다" : "16진수 한 자리   ·   0~9 또는 A~F 입력";
             entryTitle.color = open ? Green : Paper;
-            instruction.text = open ? "8 한 쌍과 1 한 쌍을 지우면 4와 2가 남습니다." : "숫자 키로 입력   ·   Backspace로 지우기";
+            instruction.text = open
+                ? $"8 + 4 + 2 = {guide.result}   →   {HexDigit.Symbol(guide.result)}"
+                : HexDigit.Legend;
             input.text = practice.Input;
             input.color = open ? Green : Gold;
             placeholder.SetActive(practice.Input.Length == 0);

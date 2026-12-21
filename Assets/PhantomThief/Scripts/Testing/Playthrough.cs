@@ -194,9 +194,9 @@ namespace PhantomThief
                 }
                 if (id == 5)
                 {
-                    Type("638");
+                    Type("E38");
                     CheckSubmit(false);
-                    Check(State.Input == "638" && State.Position == 3, "Short code");
+                    Check(State.Input == "E38" && State.Position == 3, "Short code");
                     Type("\b\b\b");
                     Check(State.Input == "" && State.Position == 0, "Backspace from empty last slot");
                 }
@@ -249,6 +249,8 @@ namespace PhantomThief
             yield return null;
         }
 
+        private const string HexLegend = "10=A 11=B 12=C 13=D 14=E 15=F";
+
         private IEnumerator OpenTraining(bool byKeyboard = false)
         {
             if (byKeyboard) yield return PressKey(Key.Enter);
@@ -259,7 +261,8 @@ namespace PhantomThief
                   !Shows("남은 기회") && !Shows("1 / 5") && !Visible("StartMission"), "Practice only");
             CheckNoTravel();
             CheckPracticeInput("");
-            Check(Shows("우선 8 두 개를 눌러 볼까") && !Shows("4 + 2 = 6") && Shows("해독법은 수첩의 보안 매뉴얼에서"),
+            Check(Shows(HexLegend) && Shows("금색 테두리의 8 두 개를 눌러 봐") &&
+                  !Shows("8 + 4 + 2 = 14") && Shows("해독법은 수첩의 보안 매뉴얼에서"),
                 "Missing first hint or premature solution");
             Target("SkipTraining");
             CheckPracticeGrid(firstPair: false);
@@ -268,7 +271,7 @@ namespace PhantomThief
         private void CheckPracticeGrid(bool firstPair)
         {
             Check(State.Training.FirstPairDone == firstPair, "Unexpected first pair state");
-            int[] rows = { 8 + 4 + 1, 8 + 2, 1 };
+            int[] rows = { 8 + 4 + 1, 8 + 2, 8 + 1 };
             for (int row = 0; row < 3; row++)
             for (int col = 0; col < 4; col++)
             {
@@ -283,8 +286,9 @@ namespace PhantomThief
                     "Practice number " + name);
                 var outline = button.transform.Find("Highlight");
                 bool highlighted = outline && outline.gameObject.activeInHierarchy;
-                Check(highlighted == (!firstPair && value == 8), "Practice highlight " + name);
-                CheckPracticeMark(row, col, firstPair && value == 8);
+                bool initialPair = row < 2 && value == 8;
+                Check(highlighted == (!firstPair && initialPair), "Practice highlight " + name);
+                CheckPracticeMark(row, col, firstPair && initialPair);
             }
         }
 
@@ -313,16 +317,22 @@ namespace PhantomThief
             CheckPracticeMark(1, 0, false);
             Click("PracticeMark-1-0");
             CheckPracticeGrid(firstPair: true);
-            Check(Shows("아직 한 쌍이 더 남았네") && !Shows("4 + 2 = 6"), "Second pair hint");
+            Check(Shows("아직 한 쌍이 더 남았네") && !Shows("8 + 4 + 2 = 14"), "Second pair hint");
             yield return Snapshot("00-pair");
             Click("PracticeMark-0-3");
             CheckPracticeMark(2, 3, false);
+            Check(Shows("아직 한 쌍이 더 남았네"), "A single mark advanced the pair hint");
             Click("PracticeMark-0-3");
             CheckPracticeMark(0, 3, false);
             Click("PracticeMark-0-3");
             Click("PracticeMark-2-3");
             CheckPracticeMark(0, 3, true);
             CheckPracticeMark(2, 3, true);
+            Check(Shows("합이 10 이상이면"), "Missing hex prompt after both pairs");
+            Click("PracticeMark-1-0");
+            Check(Shows("A와 B의 8을 한 쌍"), "Undoing the first pair left the sum prompt visible");
+            Click("PracticeMark-1-0");
+            Check(Shows("합이 10 이상이면"), "Restoring the pair did not restore the hex prompt");
             Type("5");
             CheckPracticeInput("5");
             Type("\b");
@@ -332,13 +342,13 @@ namespace PhantomThief
 
         private IEnumerator FinishTraining(bool withoutMarks)
         {
-            InputSystem.QueueTextEvent(keyboard, '6');
+            InputSystem.QueueTextEvent(keyboard, withoutMarks ? 'E' : 'e');
             yield return Settle();
-            CheckPracticeInput("6");
+            CheckPracticeInput("E");
             if (withoutMarks) yield return PressKey(Key.Enter);
             else Click("PracticeSubmit");
             yield return Settle();
-            Check(State.Phase == GamePhase.Training && State.Training.Solved &&
+            Check(State.Phase == GamePhase.Training && State.Training.Solved && Shows("8 + 4 + 2 = 14") &&
                   Shows("됐어. 실전에선 이렇게 한 자리씩 네 번이면 돼") && Shows("잠입 시작"),
                 "Practice success must wait for the player");
             yield return Snapshot(withoutMarks ? "09-direct-success" : "00-success");
@@ -360,10 +370,14 @@ namespace PhantomThief
                 CheckPracticeInput("");
                 CheckPracticeMark(0, 0, true);
                 CheckPracticeMark(1, 0, false);
-                Check(Shows(i == 1 ? "같은 숫자를 하나만 지우진 않았나" : "A와 C에도 같은 숫자가 보이네"),
+                Check(Shows(i == 1 ? "같은 숫자를 하나만 지우진 않았나" : "A와 C에서 1을 한 쌍 지워 봐"),
                     "Missing practice feedback " + i);
                 if (i <= 2) yield return Snapshot("08-error-" + i);
             }
+            Click("PracticeMark-2-3");
+            Click("PracticeMark-0-3");
+            Click("PracticeMark-1-0");
+            Check(Shows("합이 10 이상이면"), "Marking the ones before the eights left a stale hint");
             Type("9");
             Click("SkipTraining");
             yield return Settle();
@@ -449,7 +463,7 @@ namespace PhantomThief
             Click("Mark-0-1");
             CheckScratch(0, 1, false);
             Click("Mark-0-1");
-            foreach (char key in "41\b") InputSystem.QueueTextEvent(keyboard, key);
+            foreach (char key in "4G1\b") InputSystem.QueueTextEvent(keyboard, key);
             yield return Settle();
             Check(State.Input == "4" && State.Digit(1) == "" && State.Position == 1, "Advance or empty-slot Backspace");
             Click("Mark-0-0");
@@ -460,10 +474,12 @@ namespace PhantomThief
             Click("ClearMarks");
             CheckScratch(0, 0, false);
             Check(State.IsMarked(0, 0, 1) && State.Digit(0) == "4", "Clearing affected a different digit");
-            Type("752");
+            Type("7aG");
+            Check(State.Input == "47A" && State.Position == 3, "Lowercase or invalid hex key");
+            Type("2");
             CheckSubmit(true);
             Type("\b");
-            Check(State.Position == 3 && State.Digit(3) == "" && State.Input == "475", "Backspace on occupied slot");
+            Check(State.Position == 3 && State.Digit(3) == "" && State.Input == "47A", "Backspace on occupied slot");
             CheckSubmit(false);
             Type("2");
             CheckSubmit(true);
@@ -472,20 +488,20 @@ namespace PhantomThief
             yield return Settle();
             CheckDecode(true);
             Type("0\b");
-            Check(State.Input == "4752" && State.Attempts == 3, "Field changed code or attempts");
+            Check(State.Input == "47A2" && State.Attempts == 3, "Field changed code or attempts");
             yield return ReadHints(2, "01-hint");
             yield return OpenExplore();
             yield return Inspect("shift", "00:02:00");
             yield return CloseExplore();
             Check(State.Selected(0) == 0 && State.Selected(1) == 0 && State.Selected(2) == 1 &&
-                  State.IsCrossed(1, 1) && State.IsMarked(0, 0, 1) && State.Input == "4752" &&
+                  State.IsCrossed(1, 1) && State.IsMarked(0, 0, 1) && State.Input == "47A2" &&
                   State.Position == 3 && State.Attempts == 3, "Exploration changed pending decode state");
             yield return EnterDecode(3);
             for (int digit = 3; digit >= 0; --digit)
             {
                 Click("Digit-" + digit);
                 yield return null;
-                Check(State.Position == digit && State.Input == "4752", "Slot click changed the code");
+                Check(State.Position == digit && State.Input == "47A2", "Slot click changed the code");
                 CheckMarks();
             }
             CheckScratch(0, 1, true);
@@ -504,7 +520,7 @@ namespace PhantomThief
             CheckMarks();
             CheckScratch(0, 1, false);
             yield return Snapshot("01-example");
-            Type("4753");
+            Type("47A3");
             Click("Submit");
             CheckMiss(1);
             CheckSelection(1);
@@ -632,7 +648,7 @@ namespace PhantomThief
 
         private IEnumerator RevisitBeforeTheft()
         {
-            Type("75");
+            Type("7D");
             Check(State.Position == 2, "Partial input");
             string feedback = State.Feedback;
             Click("Back");
@@ -665,7 +681,7 @@ namespace PhantomThief
             yield return null;
             yield return CloseExplore();
             CheckSelection(4);
-            Check(State.IsCrossed(0, 0) && State.Input == "75" && State.Attempts == 2 && State.Feedback == feedback,
+            Check(State.IsCrossed(0, 0) && State.Input == "7D" && State.Attempts == 2 && State.Feedback == feedback,
                 "Visit lost cross, digits, attempts or feedback");
             yield return EnterDecode(2);
             Check(State.IsMarked(0, 0, 0), "Visit lost scratch mark");
@@ -681,7 +697,7 @@ namespace PhantomThief
             CheckNoTravel();
             CheckDecode(true);
             Check(!Visible("Hint") && !Visible("Book") && !Visible("Records") && !Visible("Folder") &&
-                  !Visible("Decoding") && !Shows("남은 기회") && !Shows("0638"), "Premature controls or digits");
+                  !Visible("Decoding") && !Shows("남은 기회") && !Shows("0E38"), "Premature controls or digits");
             for (int row = 0; row < 3; row++)
             {
                 var data = State.Current.cards[row];
@@ -722,11 +738,11 @@ namespace PhantomThief
             Click("Digit-0");
             yield return null;
             CheckScratch(0, 0, true);
-            Type("06");
+            Type("0E");
             yield return PressKey(Key.Escape);
             double before = State.RemainingSeconds;
             start.onClick.Invoke();
-            Check(State.RemainingSeconds == before && State.Input == "06" && State.Position == 2,
+            Check(State.RemainingSeconds == before && State.Input == "0E" && State.Position == 2,
                 "Repeated start or escape key reset the puzzle");
             State.Elapse(State.RemainingSeconds - .05);
             yield return Settle();
@@ -750,7 +766,7 @@ namespace PhantomThief
                 CheckScratch(0, 0, true);
             }
             yield return Snapshot("05-penalty");
-            Type("0639");
+            Type("0E39");
             Click("Submit");
             yield return null;
             Check(State.Phase == GamePhase.Failed && State.HasRuby && State.RemainingSeconds == 0,
@@ -762,7 +778,7 @@ namespace PhantomThief
             yield return EnterDecode();
             for (int i = 0; i < 3; i++)
             {
-                Type("0639");
+                Type("0E39");
                 Click("Submit");
                 Check(State.ClockRunning && !State.CanSubmit, "Three misses must not cap escape attempts");
                 yield return null;
@@ -1063,7 +1079,7 @@ namespace PhantomThief
             yield return Snapshot(decode ? "01-briefing" : "07-briefing");
             Click("Note-manual");
             yield return Settle();
-            Check(State.ManualRead && Shows("4 + 2 = 6"), "Manual source");
+            Check(State.ManualRead && Shows("8 + 4 + 2 = 14") && Shows("14를 E로 입력") && Shows(HexLegend), "Manual source");
             openedManual = true;
             if (decode) yield return Snapshot("01-manual");
             Type("28");
@@ -1079,7 +1095,7 @@ namespace PhantomThief
             if (decode) CheckSubmit(true);
         }
 
-        private static readonly string[] Answers = { "4752", "2067", "5475", "7503", "0638" };
+        private static readonly string[] Answers = { "47A2", "2067", "5C7F", "7DB3", "0E38" };
         private static readonly string[] Records = { "111", "212", "221", "122" };
 
         private static void Choose(int id)
@@ -1169,7 +1185,7 @@ namespace PhantomThief
 
         private void CheckDecoding(int position)
         {
-            Check(State.Decoding && State.Position == position && State.ManualRead == openedManual &&
+            Check(State.Decoding && State.Position == position && State.ManualRead == openedManual && Shows(HexLegend) &&
                   !Visible("Manual") && !Visible("Training") &&
                   !Visible("Decode") && !Visible("Hint") && !Visible("A1") && !Shows("연습") && !Shows("XOR"),
                 $"Expected decode at {position}, got {State.Position}");

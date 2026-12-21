@@ -177,8 +177,8 @@ namespace PhantomThief
 
         public void Type(char digit)
         {
-            if (!Decoding || digit < '0' || digit > '9') return;
-            digits[Position] = digit.ToString();
+            if (!Decoding || !HexDigit.IsInput(digit)) return;
+            digits[Position] = HexDigit.Normalize(digit).ToString();
             SelectDigit(Position + 1);
         }
 
