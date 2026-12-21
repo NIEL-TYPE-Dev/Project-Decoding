@@ -23,6 +23,7 @@ namespace PhantomThief
             CheckHexInput(book);
             CheckTemplate(book);
             CheckGeneratedRuns(book);
+            CheckRepeatedAnswers(book);
             CheckEvidence(book);
             CheckExploration(book);
             CheckNoteRoutes(book);
@@ -265,6 +266,89 @@ namespace PhantomThief
             }
             Require(seen.Where((codes, i) => i != 1).All(codes => codes.Count > 1), "Seed did not vary every generated lock");
             Require(original.SequenceEqual(template.stages.Select(Snapshot)), "A run mutated the shared stage data");
+        }
+
+        // The replay route never reads a new answer. A matching lock is allowed;
+        // only reaching the ending with the first game's answers is a failure.
+        private static void CheckRepeatedAnswers(StageBook template)
+        {
+            const int seeds = 64, games = 8;
+            var blocked = new int[template.stages.Length];
+            for (int seed = 0; seed < seeds; seed++)
+            {
+                var game = new GameSession(template, seed);
+                var first = new string[template.stages.Length];
+                game.StartGame();
+                FinishFromMarks(game, first);
+                for (int run = 2; run <= games; run++)
+                {
+                    game.Restart();
+                    game.StartGame();
+                    int stoppedAt = ReplayUntilBlocked(game, first, seed, run);
+                    blocked[stoppedAt - 1]++;
+                    if (stoppedAt > 1)
+                        Debug.Log($"[AnswerReplayModel] seed={seed} game={run} blockedAt={stoppedAt}");
+                    // Only after recording a failed run, solve normally to enable Restart().
+                    game.Retry();
+                    FinishFromMarks(game, null);
+                }
+            }
+            Require(blocked.Sum() == seeds * (games - 1) && blocked[1] == 0, "Incomplete answer replay coverage");
+            Debug.Log($"[AnswerReplayModel] PASS seeds={seeds} gamesPerSeed={games} oldOnly={blocked.Sum()} " +
+                $"endings=0 blockedByStage={string.Join(",", blocked)}");
+        }
+
+        private static int ReplayUntilBlocked(GameSession game, string[] first, int seed, int run)
+        {
+            for (int i = 0; i < first.Length; i++)
+            {
+                string context = $"Answer replay seed={seed} game={run} stage={i + 1}";
+                if (!game.IsTimed) SelectCorrect(game);
+                Require(game.Current.id == i + 1 && game.StartDecode(), context + " cannot decode");
+                int limit = game.IsTimed ? game.Book.submit.escapeSeconds / game.Book.submit.penaltySeconds
+                                         : game.Book.submit.attempts;
+                for (int attempt = 1; attempt <= limit; attempt++)
+                {
+                    Type(game, first[i]);
+                    Require(game.CanSubmit && game.Input == first[i], context + " wrong replay input");
+                    game.Submit();
+                    if (game.Phase == GamePhase.Unlocked)
+                    {
+                        Require(attempt == 1 && first[i] == game.Current.answer, context + " invalid unlock");
+                        break;
+                    }
+                    Require(i != 1 && (game.IsTimed
+                        ? game.RemainingSeconds == game.Book.submit.escapeSeconds - attempt * game.Book.submit.penaltySeconds
+                        : game.Attempts == limit - attempt), context + " wrong penalty or rejected storage address");
+                }
+                if (game.Phase == GamePhase.Failed)
+                {
+                    game.Next();
+                    game.FinishEscape();
+                    Require(game.Phase == GamePhase.Failed && !game.CanSubmit, context + " escaped after failure");
+                    return game.Current.id;
+                }
+                Require(game.Phase == GamePhase.Unlocked, context + " missing result");
+                if (game.IsTimed) game.FinishEscape();
+                else game.Next();
+            }
+            throw new InvalidOperationException($"First game's answers cleared every stage at seed={seed} game={run} phase={game.Phase}");
+        }
+
+        private static void FinishFromMarks(GameSession game, string[] save)
+        {
+            foreach (var stage in game.Book.stages.Skip(game.Current.id - 1))
+            {
+                if (!game.IsTimed) SelectCorrect(game);
+                Require(game.Current == stage && game.StartDecode(), $"Cannot decode stage {stage.id}");
+                var code = ReadMarks(game.Book, game.DecodeRecord(0), game.DecodeRecord(1), game.DecodeRecord(2));
+                Submit(game, code);
+                Require(game.Phase == GamePhase.Unlocked && game.Input == code, $"Correct solution failed at stage {stage.id}");
+                if (save != null) save[stage.id - 1] = code;
+                if (!game.IsTimed) game.Next();
+            }
+            game.FinishEscape();
+            Require(game.Phase == GamePhase.Ending, "Current answers did not reach the ending");
         }
 
         private static (int marks, int pairs, int letters) Difficulty(Stage stage)

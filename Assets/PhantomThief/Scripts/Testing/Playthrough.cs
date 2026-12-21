@@ -21,6 +21,7 @@ namespace PhantomThief
         private bool openedManual;
         private int round = 1, rounds = 1;
         private Exception failure;
+        private readonly string[] firstAnswers = new string[5];
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.BeforeSceneLoad)]
         private static void Install()
@@ -116,16 +117,15 @@ namespace PhantomThief
                 CheckInvitation();
                 yield return Snapshot("00-intro");
                 yield return InvestigationRun();
-                string previousGate = State.Book.stages[0].answer;
                 yield return Restart();
-                yield return EmptyJournalRun(previousGate);
+                yield return EmptyJournalRun();
                 yield return Restart();
                 yield return SkipAfterMistakes();
-                yield return FinishWithoutHelp(readEvidence: true);
+                yield return FinishWithoutHelp(3, readEvidence: true);
                 yield return Restart();
                 yield return OpenTraining();
                 yield return FinishTraining(withoutMarks: true);
-                yield return FinishWithoutHelp();
+                yield return FinishWithoutHelp(4);
                 if (round < rounds) yield return Restart();
             }
         }
@@ -220,6 +220,8 @@ namespace PhantomThief
                 if (id == 5) ClickBlocked(submitted);
                 yield return Settle();
                 Check(State.Phase == GamePhase.Unlocked && State.HasRuby == (id == 5), $"Unlock in stage {id}");
+                // Keep the submitted solution, including the hatch actually opened after retries.
+                firstAnswers[id - 1] = code;
                 Check(Shows(State.Current.incident) && Shows(State.Current.afterUnlock) && !Visible("Hint"),
                     "Missing incident or unexpected hint after unlock");
                 CheckNoTravel();
@@ -397,8 +399,9 @@ namespace PhantomThief
         }
 
         // One full investigation and one direct route, both without requesting a hint.
-        private IEnumerator FinishWithoutHelp(bool readEvidence = false)
+        private IEnumerator FinishWithoutHelp(int gameNumber, bool readEvidence = false)
         {
+            bool neededNewAnswer = false;
             for (int id = 1; id <= 5; id++)
             {
                 yield return null;
@@ -427,12 +430,13 @@ namespace PhantomThief
                 Click("Decode");
                 yield return null;
                 CheckDecoding(0);
-                Type(ReadCode());
-                Click("Submit");
+                yield return ReplayAndUnlock(gameNumber);
+                if (State.Input != firstAnswers[id - 1]) neededNewAnswer = true;
                 yield return null;
                 Check(State.Phase == GamePhase.Unlocked && !State.ManualRead, "Unprompted route " + id);
                 if (id < 5) Click("Next");
             }
+            Check(neededNewAnswer, $"First game's answers opened all five locks in game {gameNumber}");
             yield return WaitForEnding();
         }
 
@@ -839,7 +843,73 @@ namespace PhantomThief
             Check(ReadCode() == code, "Retry changed the case");
         }
 
-        private IEnumerator EmptyJournalRun(string previousGate)
+        // Enter the same first game's answers in each later game. Use the normal input queue
+        // and the real Submit button, even if a generated answer happens to match the old one.
+        private IEnumerator TypeFirstAnswer(int gameNumber)
+        {
+            int id = State.Current.id;
+            if (id < 5) CheckSelection(id);
+            string first = firstAnswers[id - 1];
+            Check(State.Input == "" && State.Position == 0 && first?.Length == 4, "Not ready to replay a solution");
+            foreach (char key in first) InputSystem.QueueTextEvent(keyboard, key);
+            yield return null;
+            Check(State.Input == first, $"Replay input mismatch in game {gameNumber}, stage {id}");
+            CheckSubmit(true);
+        }
+
+        private IEnumerator ReplayFirstAnswer(int gameNumber, string code)
+        {
+            int id = State.Current.id;
+            string first = firstAnswers[id - 1];
+            yield return TypeFirstAnswer(gameNumber);
+            double seconds = State.RemainingSeconds;
+            Click("Submit");
+            string context = $"[AnswerReplay] round={round}/{rounds} game={gameNumber}/4 stage={id}";
+            if (id == 2)
+            {
+                Check(code == first && State.Phase == GamePhase.Unlocked && State.Attempts == 3,
+                    $"{context} fixed storage address rejected");
+                Debug.Log($"{context} accepted=fixed cost=0");
+                yield break;
+            }
+
+            // Nonconsecutive games may share a solution. Only the current marks decide whether it opens.
+            if (code == first)
+            {
+                Check(State.Phase == GamePhase.Unlocked && State.Attempts == (id == 5 ? 0 : 3) &&
+                      State.RemainingSeconds == seconds, $"{context} rejected a matching solution");
+                Debug.Log($"{context} accepted=match cost=0");
+                yield break;
+            }
+
+            Check(State.Phase == GamePhase.Playing, $"{context} accepted a stale solution");
+            if (id == 5)
+            {
+                Check(State.ClockRunning && State.RemainingSeconds == seconds - 10 && State.Input == "" &&
+                      State.Position == 0 && Shows("10초 차감"), $"{context} wrong escape penalty");
+                CheckSubmit(false);
+            }
+            else
+            {
+                CheckMiss(2);
+                CheckSelection(id);
+            }
+            Check(ReadCode() == code, $"{context} changed the lock after a miss");
+            Debug.Log($"{context} rejected=1 cost=" + (id == 5 ? "10s" : "1attempt"));
+        }
+
+        private IEnumerator ReplayAndUnlock(int gameNumber)
+        {
+            string code = ReadCode();
+            yield return ReplayFirstAnswer(gameNumber, code);
+            if (State.Phase == GamePhase.Unlocked) yield break;
+            Type(code);
+            CheckSubmit(true);
+            Click("Submit");
+            Check(State.Phase == GamePhase.Unlocked, "Current solution failed after replay");
+        }
+
+        private IEnumerator EmptyJournalRun()
         {
             // Skip at the invitation and decode before opening the manual.
             Click("Start");
@@ -853,12 +923,20 @@ namespace PhantomThief
             Click("Cross-A1");
             yield return EnterDecode();
             string gate = ReadCode();
-            Check(gate != previousGate, "Gate reused the previous game's code");
-            Miss(2, previousGate);
-            Miss(1, Mistype(gate));
-            Type(previousGate);
-            Click("Submit");
+            Check(gate != firstAnswers[0], "Consecutive games reused the gate code");
+            yield return ReplayFirstAnswer(2, gate);
+            for (int left = 1; left >= 0; --left)
+            {
+                yield return TypeFirstAnswer(2);
+                Click("Submit");
+                if (left > 0) CheckMiss(left);
+            }
             yield return Settle();
+            Check(State.Current.id == 1 && State.Phase == GamePhase.Failed && State.Attempts == 0 &&
+                  !State.HasRuby && Shows("잠금 해제 실패") && Visible("Retry") &&
+                  !Visible("Next") && !Visible("Restart") && !Visible("MoonlitPlinth"),
+                "Repeating only the first game's answer must exhaust all gate attempts without reaching the ending");
+            Debug.Log($"[AnswerReplayOnly] PASS round={round}/{rounds} game=2/4 stage=1 submissions=3 rejected=3 ending=false");
             Click("Retry");
             yield return Settle();
             CheckFresh(1, true);
@@ -876,11 +954,14 @@ namespace PhantomThief
                 }
                 if (id < 5) Choose(id);
                 yield return EnterDecode();
-                string code = ReadCode();
-                if (id == 1) Check(code == gate, "Gate retry changed the code");
-                Type(code);
-                CheckSubmit(true);
-                Click("Submit");
+                if (id == 1)
+                {
+                    Check(ReadCode() == gate, "Gate retry changed the code");
+                    Type(gate);
+                    CheckSubmit(true);
+                    Click("Submit");
+                }
+                else yield return ReplayAndUnlock(2);
                 yield return Settle();
                 Check(State.Phase == GamePhase.Unlocked, $"Empty journal path blocked in stage {id}");
                 if (id == 5) break;
