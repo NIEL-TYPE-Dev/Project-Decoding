@@ -11,6 +11,8 @@ namespace PhantomThief
         private readonly AudioClip turn = Make(.28f, .07f, 392, 523);
         private readonly AudioClip open = Make(.78f, .105f, 523, 659, 784, 1047);
         private readonly AudioClip wrong = Make(.35f, .095f, 247, 196);
+        private readonly AudioClip alarm = Make(1.55f, .21f, 880, 587, 880, 587, 880, 587);
+        private readonly AudioClip steps = Make(.84f, .22f, 107, 96, 112);
         private readonly AudioClip escape = Make(1.8f, .18f, 392, 523, 659, 784, 988, 1047, 1568);
 
         public Chimes(AudioSource audio) { source = audio; }
@@ -20,6 +22,8 @@ namespace PhantomThief
         public void Card(int row, bool on) => Play(tap, .23f, on ? .85f + row * .2f : .6f);
         public void Open() => Play(open, .22f);
         public void Wrong() => Play(wrong, .23f);
+        public void Alarm() => Play(alarm, .27f);
+        public void Patrol() => Play(steps, .38f);
         public void Escape() => Play(escape, .25f);
 
         private void Play(AudioClip clip, float volume, float pitch = 1)
@@ -51,7 +55,7 @@ namespace PhantomThief
 
         public void Dispose()
         {
-            foreach (AudioClip clip in new[] { tap, turn, open, wrong, escape })
+            foreach (AudioClip clip in new[] { tap, turn, open, wrong, escape, alarm, steps })
                 UnityEngine.Object.Destroy(clip);
         }
     }

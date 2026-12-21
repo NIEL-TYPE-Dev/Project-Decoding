@@ -56,9 +56,11 @@ namespace PhantomThief
 
         public static string Origin(Evidence source) => source.stage switch
         {
-            0 => "잠입 전   /   작전 자료",
+            0 => source.id == "gateNote" ? "잠입 전   /   작전 자료" : "작전 자료   /   박물관 보안 매뉴얼",
             1 => "박물관 입구   /   당직 창구",
-            _ => "보물방 입구   /   보안 데스크"
+            2 => "특별전 전시실   /   " + (source.id == "loading" || source.id == "handling" ? "운반대" : "빈 전시대"),
+            3 => "보물 금고   /   금고 문",
+            _ => "전시 케이스   /   감정서 서류철"
         };
 
         private static void Highlight(Button button, bool active)
@@ -124,7 +126,13 @@ namespace PhantomThief
             foreach (var pair in entries) Highlight(pair.Value, source.id == pair.Key);
             origin.text = Origin(source);
             title.text = source.label;
+            body.fontSize = 20;
             SetWrapped(body, source.text);
+            while (body.fontSize > 16 && body.preferredHeight > 246)
+            {
+                body.fontSize--;
+                SetWrapped(body, source.text);
+            }
         }
     }
 }

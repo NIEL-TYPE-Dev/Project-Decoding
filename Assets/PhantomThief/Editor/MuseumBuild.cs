@@ -10,23 +10,25 @@ namespace PhantomThief
     public static class MuseumBuild
     {
         private const string ScenePath = "Assets/PhantomThief/Scenes/Museum.unity";
-        private const string DataPath = "Assets/PhantomThief/Data/Stages-v0.15.json";
+        private const string DataPath = "Assets/PhantomThief/Data/Stages-v0.22.json";
 
         public static void Development() => Build(true);
         public static void Windows() => Build(false);
 
-        // Batch entry point without -quit. The test driver exits after all four routes.
+        // Batch entry point without -quit. The driver exits after all requested rounds.
         public static void PlayMode()
         {
-            if (!Application.isBatchMode || Array.IndexOf(Environment.GetCommandLineArgs(), "-museumTest") < 0)
+            var args = Environment.GetCommandLineArgs();
+            if (!Application.isBatchMode || Array.IndexOf(args, "-museumTest") < 0)
                 throw new InvalidOperationException("PlayMode requires -batchmode -museumTest.");
-            OpenMuseum();
+            OpenMuseum(Array.IndexOf(args, "-museumCases") >= 0);
             EditorApplication.delayCall += EditorApplication.EnterPlaymode;
         }
 
-        private static void OpenMuseum()
+        private static void OpenMuseum(bool regression = false)
         {
-            ModelTests.Run();
+            if (regression) RegressionTests.Run();
+            else ModelTests.Run();
             var scenes = EditorBuildSettings.scenes;
             if (scenes.Length == 0 || scenes[0].path != ScenePath || !scenes[0].enabled)
                 throw new InvalidOperationException("Museum must be the first enabled build scene.");

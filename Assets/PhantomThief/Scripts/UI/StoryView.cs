@@ -44,9 +44,9 @@ namespace PhantomThief
             {
                 ui.Label(page, "괴도는 엄청난 것을", left - 3, top + 50, 560, 70, 53, Paper, MiddleLeft, true, ui.Display);
                 ui.Label(page, "훔쳐갔습니다", left - 3, top + 119, 560, 76, 59, Gold, MiddleLeft, true, ui.Display);
-                Paragraph(ui, page, 271, "폐관 시간이 지났다. 박물관 유리 천장 너머로 달이 떠오른다.\n오늘 밤 내가 노리는 건 보물방에 잠든 새빨간 루비 한 알이다.");
-                Paragraph(ui, page, 348, "박물관은 잠금장치마다 암호를 세 조각으로 나눠\n관장, 보안 책임자, 소장품 관리자에게 한 조각씩 맡긴다.\n원본 기록은 곧바로 지운다.");
-                Paragraph(ui, page, 456, "세 사람의 기록은 손에 넣었다. 문제는 어느 게 어느 문에\n쓰였느냐는 거지. 관장 수첩을 베낀 쪽지는 여기. 보안 매뉴얼도\n챙겼다. 나갈 길은 지난달 조각상을 실어 내던 화물용 천창이다.\n정문으로 가기 전에 잠깐 손을 풀어 볼까.");
+                Paragraph(ui, page, 271, "폐관 시간이 지났다. 박물관 유리 천장 너머로 달이 떠오른다.\n오늘 밤 내가 노리는 건 낮에 특별전에서 본 새빨간 루비 한 알이다.");
+                Paragraph(ui, page, 348, "박물관은 잠금 암호와 전시품 보관 위치를 각각 세 조각으로 나눠\n관장, 보안 책임자, 소장품 관리자에게 한 조각씩 맡긴다.\n분산하기 전의 숫자는 곧바로 지운다.");
+                Paragraph(ui, page, 447, "정문에서 루비 케이스까지, 세 사람의 기록은 손에 넣었다.\n문제는 이 중 어느 세 장이 한 묶음이냐는 거지. 관장 수첩을\n베낀 쪽지는 여기. 보안 매뉴얼도 챙겼다. 혹시 몰라 옥상 점검구\n기록도 두 장 챙겼지. 마지막 한 조각은 안에 들어가야 볼 수 있어.\n정문으로 가기 전에 잠깐 손을 풀어 볼까.", 28);
                 ui.Secondary(page, "Start", "바로 잠입", left + 246, 601, 202, 64, skip, 21);
                 ui.Label(page, "v" + Application.version, left + 458, 601, 77, 64, 16, Muted, MiddleRight, false, ui.Mono);
             }
@@ -59,12 +59,12 @@ namespace PhantomThief
             Stroke(button.transform, 190, 36.5f, 14, 43, Ink, 2.5f);
         }
 
-        private static void Paragraph(MuseumUI ui, Transform parent, float y, string text)
+        private static void Paragraph(MuseumUI ui, Transform parent, float y, string text, int spacing = 31)
         {
             foreach (var line in text.Split('\n'))
             {
                 ui.Label(parent, line, 678, y, 560, 30, 18, Hex(0xc9d6e7));
-                y += 31;
+                y += spacing;
             }
         }
     }

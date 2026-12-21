@@ -25,7 +25,7 @@ namespace PhantomThief
     [Serializable]
     public sealed class SubmitRules
     {
-        public int requiredRecords, requiredDigits, attempts;
+        public int requiredRecords, requiredDigits, attempts, escapeSeconds, penaltySeconds;
         public bool requiresSourceRead, onlyOnExplicitSubmit;
         public string screen;
     }
@@ -69,13 +69,12 @@ namespace PhantomThief
     [Serializable]
     public sealed class ExploreObject
     {
-        public string id, @object;
+        public string id, @object, parent;
         public int stage;
         public int[] rect, polygon;
         public bool save;
 
-        // Coordinates refer to the artwork, not the window. Adjacent items share
-        // only one clickable edge, so the monitor cannot open two reports.
+        // Coordinates belong to the current illustration, including the cart and folder close-ups.
         public bool Contains(float x, float y)
         {
             if (x < rect[0] || y < rect[1] || x >= rect[0] + rect[2] || y >= rect[1] + rect[3])
@@ -157,14 +156,15 @@ namespace PhantomThief
             const string sample = @"""example""\s*:\s*\[\s*" + row + @"(?:\s*,\s*" + row + @")*\s*\]";
             flat = Regex.Replace(flat, sample, m => Regex.Replace(m.Value, row, PracticeMarks));
             var book = JsonUtility.FromJson<StageBook>(flat);
-            if (book == null || book.version != "0.15" || book.stages?.Length != 5 ||
+            if (book == null || book.version != "0.22" || book.stages?.Length != 5 ||
                 book.roles?.Length != 3 || Array.Exists(book.roles, string.IsNullOrWhiteSpace) ||
                 book.weights?.Length != 4 || book.weights[0] != 8 || book.weights[1] != 4 ||
                 book.weights[2] != 2 || book.weights[3] != 1 ||
                 book.submit == null || book.submit.requiredDigits != 4 || book.submit.requiredRecords != 3 ||
                 book.submit.attempts != 3 || book.submit.requiresSourceRead ||
+                book.submit.escapeSeconds != 50 || book.submit.penaltySeconds != 10 ||
                 book.submit.screen != "decode" || !book.submit.onlyOnExplicitSubmit)
-                throw new FormatException("v0.15 스테이지 구성과 제출 규칙을 확인하세요.");
+                throw new FormatException("v0.22 스테이지 구성과 제출 규칙을 확인하세요.");
 
             for (int i = 0; i < book.stages.Length; i++)
                 ValidateStage(book.stages[i], i + 1);
@@ -189,31 +189,38 @@ namespace PhantomThief
 
         private static void ValidateStage(Stage stage, int number)
         {
+            bool fixedMarks = number == 5;
+            int cardsPerRow = fixedMarks ? 1 : 2;
             if (stage == null || stage.id != number || string.IsNullOrWhiteSpace(stage.location) ||
                 string.IsNullOrWhiteSpace(stage.incident) || string.IsNullOrWhiteSpace(stage.line) ||
                 string.IsNullOrWhiteSpace(stage.afterUnlock) || string.IsNullOrWhiteSpace(stage.action) ||
-                stage.hints?.Length != 3 ||
+                stage.hints?.Length != (fixedMarks ? 0 : 3) ||
                 Array.Exists(stage.hints, hint => hint == null || string.IsNullOrWhiteSpace(hint.line) ||
-                    hint.requires == null) || stage.hints[0].requires.Length != 0 ||
-                (number < 5 && string.IsNullOrWhiteSpace(stage.nextLabel)) ||
+                    hint.requires == null) ||
+                (!fixedMarks && (stage.hints[0].requires.Length != 0 || string.IsNullOrWhiteSpace(stage.nextLabel))) ||
                 stage.answer?.Length != 4 || !Array.TrueForAll(stage.answer.ToCharArray(), c => c >= '0' && c <= '9') ||
-                stage.correctCards?.Length != 3 || stage.cards?.Length != 6 ||
+                stage.correctCards?.Length != (fixedMarks ? 0 : 3) || stage.cards?.Length != 3 * cardsPerRow ||
                 string.IsNullOrWhiteSpace(stage.art) || stage.recordLabels?.Length != 3 ||
                 Array.Exists(stage.recordLabels, string.IsNullOrWhiteSpace) ||
                 stage.inspect == null || stage.visible == null || stage.references == null)
                 throw new FormatException($"{number}단계 데이터를 확인하세요.");
 
+            if (fixedMarks && (stage.inspect.Length != 0 || stage.visible.Length != 0 || stage.references.Length != 0))
+                throw new FormatException("천장문은 조사 없이 세 표식을 바로 해독합니다.");
+
             for (int row = 0; row < 3; row++)
             {
-                for (int column = 0; column < 2; column++)
+                string rowId = ((char)('A' + row)).ToString();
+                for (int column = 0; column < cardsPerRow; column++)
                 {
-                    var card = stage.Card(row, column);
-                    string expected = $"{(char)('A' + row)}{column + 1}";
+                    var card = stage.cards[row * cardsPerRow + column];
+                    string expected = fixedMarks ? rowId : $"{rowId}{column + 1}";
                     if (card == null || card.id != expected || string.IsNullOrWhiteSpace(card.info) ||
                         card.marks?.Length != 4 || Array.Exists(card.marks, value => value < 0 || value > 15))
                         throw new FormatException($"{number}단계 {expected}의 기록 또는 표식이 잘못되었습니다.");
                 }
-                if (stage.correctCards[row] != stage.Card(row, 0).id && stage.correctCards[row] != stage.Card(row, 1).id)
+                if (!fixedMarks && stage.correctCards[row] != stage.Card(row, 0).id &&
+                    stage.correctCards[row] != stage.Card(row, 1).id)
                     throw new FormatException($"{number}단계의 정답 기록을 확인하세요.");
             }
         }
@@ -247,14 +254,16 @@ namespace PhantomThief
 
         private void ValidateSources()
         {
-            if (sources == null || briefing == null || !Array.Exists(briefing, id => id == guide.source))
+            if (sources == null || briefing == null ||
+                !new HashSet<string>(briefing).SetEquals(new[] { "gateNote", guide.source, "locationRule", "caseRule", "hatchRule" }))
                 throw new FormatException("수첩 자료가 누락되었습니다.");
 
             var ids = new HashSet<string>();
             foreach (var source in sources)
                 if (source == null || string.IsNullOrWhiteSpace(source.id) || !ids.Add(source.id) ||
+                    source.stage < 0 || source.stage >= stages.Length ||
                     string.IsNullOrWhiteSpace(source.label) || string.IsNullOrWhiteSpace(source.text))
-                    throw new FormatException("중복되거나 비어 있는 수첩 자료가 있습니다.");
+                    throw new FormatException("수첩 자료의 중복, 내용, 소속 단계(잠입 전 또는 1~4단계)를 확인하세요.");
 
             // References name discoverable evidence, never a required inventory.
             var available = new HashSet<string>();
@@ -296,6 +305,11 @@ namespace PhantomThief
                 if (item == null || item.stage < 1 || item.stage > stages.Length || !targets.Add(item.id))
                     throw new FormatException("중복되거나 잘못된 탐색 대상이 있습니다.");
                 var stage = stages[item.stage - 1];
+                if (!string.IsNullOrEmpty(item.parent) &&
+                    !Array.Exists(exploration.objects, container => container != null &&
+                        container.id == item.parent && container.stage == item.stage &&
+                        !container.save && string.IsNullOrEmpty(container.parent)))
+                    throw new FormatException($"탐색 영역의 상위 그림을 확인하세요 ({item.id}).");
                 int[] r = item.rect;
                 if (Array.IndexOf(item.save ? stage.inspect : stage.visible, item.id) < 0 ||
                     r?.Length != 4 || r[0] < 0 || r[1] < 0 || r[2] <= 0 || r[3] <= 0 ||

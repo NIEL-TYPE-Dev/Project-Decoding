@@ -18,7 +18,7 @@ namespace PhantomThief
         private readonly Text source, title, body;
         private readonly Text hintStep, thought, condition;
         private readonly Button previousHint, nextHint;
-        private readonly Button[] places = new Button[4];
+        private readonly Button[] places = new Button[3];
         private readonly Action turn;
         private GameObject parent;
         private int hintIndex;
@@ -37,7 +37,7 @@ namespace PhantomThief
             guide = new FieldGuide(ui, root, game.Book, Close);
             notebook = new Notebook(ui, root, game, Close, Manual, turn);
 
-            exploration = new ExplorationView(ui, root, game.Book, Close, Inspect);
+            exploration = new ExplorationView(ui, root, game, Close, Inspect, turn);
 
             var paper = Box(root, 231, 106, 818, 508, Blue, 15, Hex(0x907855), 1.6f, .15f).transform;
             detail = paper.gameObject;
@@ -90,7 +90,14 @@ namespace PhantomThief
         public void Explore()
         {
             if (!game.CanExplore || Visible) return;
-            exploration.Prepare(game.Viewed);
+            exploration.Prepare();
+            Show(exploration.Root);
+        }
+
+        public void OpenFolder()
+        {
+            if (Visible || !game.CanExplore || game.Viewed.id != 4) return;
+            exploration.Prepare("folder");
             Show(exploration.Root);
         }
 
@@ -102,7 +109,12 @@ namespace PhantomThief
             if (!exploration.Root.activeInHierarchy || !game.CanExplore || game.Viewed.id != item.stage) return;
             var note = game.Book.Source(item.id);
             game.Inspect(item.id);
-            if (item.save && item.id != "video")
+            if (item.id == "cart" || item.id == "folder")
+            {
+                exploration.Prepare(item.id, true);
+                turn();
+            }
+            else if (item.save && item.id != "plaques" && item.id != "rail" && item.id != "handling")
             {
                 source.text = Notebook.Origin(note);
                 title.text = note.label;
@@ -138,18 +150,20 @@ namespace PhantomThief
             SetReady(nextHint, index + 1 < available);
             condition.text = index + 1 == lines.Length ? "마지막 힌트입니다."
                 : index + 1 < available ? ""
-                : index == 1 && !game.Retried ? "마지막 힌트는 관련 자료를 확인하고 이 잠금에 재도전할 때 열립니다."
+                : index == 1 && !game.Retried ? "마지막 힌트는 관련 자료를 확인하고 이 단계에 재도전할 때 열립니다."
                 : "관련 자료를 더 조사하면 다음 힌트가 열립니다.";
         }
 
         public void Book()
         {
+            if (game.IsTimed || game.Phase != GamePhase.Playing || Visible) return;
             Show(notebook.Root);
             notebook.Show(false);
         }
 
         public void Travel()
         {
+            if (game.IsTimed || game.Phase != GamePhase.Playing || game.Decoding || Visible) return;
             var rect = (RectTransform)travel.transform;
             float height = 154 + 90 * (game.Current.id - 1);
             rect.sizeDelta = new Vector2(600, height);
@@ -164,7 +178,13 @@ namespace PhantomThief
             Show(guide.Root, notebook.Root);
         }
 
-        public void Close() => Show(parent);
+        public void Close()
+        {
+            if (exploration.BackToScene()) turn();
+            else Show(parent);
+        }
+
+        public void Dismiss() => Show(null);
 
         private void Show(GameObject sheet, GameObject previous = null)
         {

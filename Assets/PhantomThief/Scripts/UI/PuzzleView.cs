@@ -15,21 +15,25 @@ namespace PhantomThief
         private readonly DeviceArt device;
         private readonly Text[] labels = new Text[3];
         private readonly Plate[] rules = new Plate[3];
-        private readonly Text plateTitle;
+        private readonly Text budget, clock, clockLabel;
+        private readonly HatchView hatch;
+        private readonly GameObject timer, mapLabel;
+        private int lastSecond = -1;
         private readonly RecordCard[,] cards = new RecordCard[3, 2];
         private readonly Plate[] bars = new Plate[5];
         private readonly MarkGrid marks;
         private readonly MuseumOverlay overlay;
         private readonly GameObject investigation, records, revisit, decoding, report, ruby;
-        private readonly Button book, explore, travel, hint, decode, next, retry;
+        private readonly Button book, explore, travel, hint, folder, decode, next, retry;
 
         public bool Reading => overlay.Visible;
         public void CloseSheet() => overlay.Close();
         public void CycleObject(bool reverse) => overlay.CycleObject(reverse);
         public void ActivateObject() => overlay.ActivateObject();
+        public System.Collections.IEnumerator RevealHatch() => hatch.Reveal();
 
         public PuzzleView(MuseumUI ui, Transform parent, GameSession session, Action<int, int> select,
-            Action submitCode, Action advance, Action retryStage, Action turn, Action tick)
+            Action startDecode, Action submitCode, Action advance, Action retryStage, Action turn, Action tick)
         {
             game = session;
             var container = Rect(parent, "Puzzle", 0, 0, 1280, 720);
@@ -53,11 +57,14 @@ namespace PhantomThief
             Box(icon.transform, 9, 6, 6, 2, Gold);
             ruby = Rect(page, "Ruby", 875, 22, 138, 46).gameObject;
             Box(ruby.transform, 0, 0, 138, 46, Hex(0x381f36), 22, Hex(0x80445e), 1);
-            Diamond(ruby.transform, 24, 23, 14, Hex(0xe82e58));
-            Diamond(ruby.transform, 22, 19, 6, Hex(0xffb3b6));
-            ui.Label(ruby.transform, "루비 보유", 44, -1, 94, 46, 17, Hex(0xffc2ce), MiddleLeft, true);
-            ui.Label(page, "남은 기회", 1019, 21, 106, 46, 18, Muted, MiddleRight);
+            Art(ruby.transform, 6, 1, 44, 44, 12);
+            ui.Label(ruby.transform, "루비 보유", 52, -1, 85, 46, 17, Hex(0xffc2ce), MiddleLeft, true);
+            budget = ui.Label(page, "남은 기회", 1019, 21, 106, 46, 18, Muted, MiddleRight);
             chances = ui.Label(page, "", 1140, 21, 92, 46, 25, Paper, MiddleRight, true, ui.Mono);
+            timer = Box(page, 1044, 19, 188, 51, Hex(0x361f31), 10, Hex(0x9c525b), 1.4f).gameObject;
+            timer.name = "EscapeTimer";
+            clockLabel = ui.Label(timer.transform, "", 8, 0, 80, 51, 17, Coral, MiddleCenter, true);
+            clock = ui.Label(timer.transform, "", 90, 0, 89, 51, 27, Paper, MiddleCenter, true, ui.Mono);
 
             investigation = Rect(page, "Investigation", 0, 0, 1280, 720).gameObject;
             var field = investigation.transform;
@@ -65,11 +72,12 @@ namespace PhantomThief
             var picture = Scaled(field, "Location", 48, 107, 416, 294, 560f / 416);
             device = Art(picture, 0, 0, 416, 294, 1);
             sign = ui.Label(picture, "", 158, 133, 100, 24, 15, Gold, MiddleCenter, true);
-            Box(picture, 16, 16, 76, 31, Night, 16);
-            status = ui.Label(picture, "", 16, 15, 76, 31, 15, Gold, MiddleCenter, true);
+            Box(picture, 16, 16, 98, 31, Night, 16);
+            status = ui.Label(picture, "", 16, 15, 98, 31, 15, Gold, MiddleCenter, true);
             quote = ui.Label(field, "", 62, 498, 532, 66, 19, Paper, MiddleCenter, true);
             quote.lineSpacing = 1.12f;
-            plateTitle = ui.Label(picture, "크레인 사양", 250, 155, 136, 28, 16, Gold, MiddleCenter, true);
+            mapLabel = ui.Label(picture, "2구역 · 06번 보관실 · 7번 금고", 40, 224, 336, 33, 16, Gold, MiddleCenter, true).gameObject;
+            hatch = new HatchView(ui, field, game);
 
             records = Rect(field, "Records", 0, 0, 1280, 720).gameObject;
             var grid = records.transform;
@@ -85,12 +93,8 @@ namespace PhantomThief
                 for (int col = 0; col < 2; col++)
                     cards[row, col] = new RecordCard(ui, grid, game, row, col, select, tick);
             }
-            decode = ui.ActionButton(grid, "Decode", game.Book.screenFlow.startLabel, 948, 606, 284, 68, () =>
-            {
-                if (!game.StartDecode()) return;
-                Refresh();
-                turn();
-            }, out _);
+            decode = ui.ActionButton(field, "Decode", game.Book.screenFlow.startLabel, 948, 606, 284, 68,
+                startDecode, out _);
             explore = ui.Secondary(field, "Explore", game.Book.exploration.button, 48, 606, 192, 68, overlay.Explore, 22);
             ((Plate)explore.targetGraphic).Style(Hex(0x21364e), 11, Hex(0xb69f70), 1.5f, .16f);
             var search = explore.GetComponentInChildren<Text>();
@@ -100,6 +104,7 @@ namespace PhantomThief
             Stroke(explore.transform, 72, 41, 14, -45, Gold, 3);
             travel = ui.Secondary(field, "Travel", game.Book.travel.openLabel, 48, 606, 192, 68, overlay.Travel);
             hint = ui.Secondary(field, "Hint", "추리 힌트", 472, 606, 168, 68, overlay.Hint);
+            folder = ui.Secondary(field, "Folder", "감정서 서류철", 660, 606, 226, 68, overlay.OpenFolder);
             revisit = Rect(field, "Revisit", 0, 0, 1280, 720).gameObject;
             var away = revisit.transform;
             Box(away, 646, 107, 586, 457, Blue, 15, Line, 1.5f, .15f);
@@ -107,7 +112,7 @@ namespace PhantomThief
             ui.Label(away, "이전 장소", 731, 144, 350, 49, 20, Gold, MiddleLeft, true);
             visited = ui.Label(away, "", 693, 207, 513, 79, 34, Paper, MiddleLeft, true);
             Box(away, 693, 312, 492, 1, Line);
-            ui.Label(away, "진행 중인 잠금", 693, 355, 438, 53, 19, Muted);
+            ui.Label(away, "진행 중인 단계", 693, 355, 438, 53, 19, Muted);
             active = ui.Label(away, "", 693, 413, 510, 67, 25, Paper, MiddleLeft, true);
             ui.ActionButton(away, "Return", game.Book.travel.returnLabel, 948, 606, 284, 68,
                 () => { game.ReturnToLock(); turn(); Refresh(); }, out _);
@@ -136,7 +141,7 @@ namespace PhantomThief
             bool playing = game.Phase == GamePhase.Playing;
             bool open = game.Phase == GamePhase.Unlocked;
             bool away = game.IsAway;
-            bool choosing = playing && !away && !game.Decoding;
+            bool choosing = playing && !away && !game.Decoding && !game.IsTimed;
             location.text = stage.location;
             location.fontSize = stage.id == 4 ? 26 : 30;
             position.text = stage.id + " / 5";
@@ -148,33 +153,52 @@ namespace PhantomThief
                 bars[i].Style(i < stage.id ? Gold : Line, 2.5f);
             }
             ruby.SetActive(game.HasRuby);
+            if (!playing && overlay.Visible) overlay.Dismiss();
+            budget.gameObject.SetActive(!game.IsTimed);
+            chances.gameObject.SetActive(!game.IsTimed);
+            timer.SetActive(game.IsTimed);
+            clockLabel.text = game.PreparingEscape ? "제한 시간" : "남은 시간";
+            if (game.IsTimed) ShowTime();
             chances.text = game.Attempts + " / 3";
             chances.color = game.Attempts <= 1 ? Coral : Paper;
-            book.gameObject.SetActive(playing);
+            book.gameObject.SetActive(playing && !game.IsTimed);
             investigation.SetActive(!game.Decoding);
             decoding.SetActive(game.Decoding);
             if (game.Decoding)
             {
+                marks.ShowSources();
                 ShowInput();
                 return;
             }
 
+            hatch.Refresh();
             records.SetActive(choosing);
+            decode.gameObject.SetActive(choosing || game.PreparingEscape);
             report.SetActive(!playing);
             revisit.SetActive(away);
-            travel.gameObject.SetActive(playing && stage.id > 1);
+            travel.gameObject.SetActive(playing && stage.id > 1 && !game.IsTimed);
             explore.gameObject.SetActive(game.CanExplore);
             ((RectTransform)travel.transform).anchoredPosition = new Vector2(game.CanExplore ? 356 : 144, -640);
             hint.gameObject.SetActive(choosing);
             ((RectTransform)hint.transform).anchoredPosition = new Vector2(stage.id > 1 && game.CanExplore ? 556 : 344, -640);
-            plateTitle.gameObject.SetActive(scene.id == 5 && !open);
-            device.Show(scene.id, open || away, away && game.HasRuby);
-            status.text = open || away ? "열림" : "잠김";
+            folder.gameObject.SetActive(choosing && stage.id == 4);
+            mapLabel.SetActive(open && scene.id == 2);
+            device.Show(scene.id, open || (away && scene.id != 2));
+            status.text = scene.id == 2 ? (open || away ? "위치 확인" : "위치 추적") :
+                open || away ? "열림" : "잠김";
             status.color = open || away ? Green : Gold;
-            sign.text = scene.id == 1 ? "박물관" : scene.id == 2 ? "보물방" : "";
-            string line = away ? "이미 잠금을 풀어 둔 곳이다." : open ? scene.afterUnlock : scene.line;
-            quote.text = line.Replace(". ", ".\n");
-            if (quote.preferredWidth > 528) SetWrapped(quote, line);
+            sign.text = scene.id == 1 ? "박물관" : "";
+            string line = away ? scene.id switch
+            {
+                2 => "루비가 옮겨진 곳은 2구역 06번 보관실 7번 금고다.",
+                _ => "이미 잠금을 풀어 둔 곳이다."
+            } : open ? scene.afterUnlock : scene.line;
+            SetWrapped(quote, line);
+            if (game.PreparingEscape)
+            {
+                SetReady(decode, game.CanDecode);
+                return;
+            }
             if (away)
             {
                 visited.text = scene.location;
@@ -193,16 +217,33 @@ namespace PhantomThief
                 ShowSelection();
                 return;
             }
-            // The incident title can reveal the forgery, so only show it after success.
             incident.text = open ? stage.incident : stage.location;
-            outcome.text = open ? (stage.id == 4 ? "루비 획득" : "잠금 해제 성공") : game.Feedback;
+            outcome.text = open ? stage.id switch
+            {
+                2 => "보관 위치 확인",
+                4 => "케이스 개방",
+                5 => "천장문 개방",
+                _ => "잠금 해제 성공"
+            } : game.Feedback;
             outcome.color = open ? Gold : Coral;
-            description.text = open ? stage.action.Replace(". ", ".\n") :
-                "제출 기회를 모두 사용했습니다.\n이곳에서 다시 시도할 수 있습니다.";
-            if (description.preferredWidth > 528) SetWrapped(description, stage.action);
+            SetWrapped(description, open ? stage.action : stage.id switch
+            {
+                2 => "순찰 경비원의 발소리가 코앞까지 다가왔다.\n특별전 전시실에서 다시 시도할 수 있습니다.",
+                5 => "천장문이 열리기 전에 경비원이 들이닥쳤다.\n루비와 세 표식을 지닌 채 다시 준비합니다.",
+                _ => "제출 기회를 모두 사용했습니다.\n이곳에서 다시 시도할 수 있습니다."
+            });
             next.gameObject.SetActive(open && stage.id < 5);
             nextLabel.text = stage.nextLabel;
             retry.gameObject.SetActive(!open);
+        }
+
+        public void ShowTime()
+        {
+            int seconds = (int)Math.Ceiling(game.RemainingSeconds);
+            if (lastSecond == seconds) return;
+            lastSecond = seconds;
+            clock.text = $"{seconds / 60:00}:{seconds % 60:00}";
+            clock.color = seconds <= 15 ? Coral : Paper;
         }
 
         public void ShowSelection()

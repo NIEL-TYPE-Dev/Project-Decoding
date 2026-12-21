@@ -13,6 +13,7 @@ namespace PhantomThief
         private readonly bool[,] crossed = new bool[3, 2];
         private readonly bool[,,] marked = new bool[3, 4, 4];
         private readonly string[] digits = new string[4];
+        private readonly bool[] rotated = new bool[2];
         private int stageIndex;
 
         public StageBook Book { get; }
@@ -23,6 +24,8 @@ namespace PhantomThief
         public IReadOnlyList<string> Notes { get; }
         public GamePhase Phase { get; private set; }
         public int Attempts { get; private set; }
+        public bool IsTimed => Current.id == 5;
+        public double RemainingSeconds { get; private set; }
         public string Input => string.Concat(digits);
         public int Position { get; private set; }
         public string Feedback { get; private set; }
@@ -31,10 +34,12 @@ namespace PhantomThief
         public bool Decoding { get; private set; }
         public bool Retried { get; private set; }
 
-        private bool Investigating => Phase == GamePhase.Playing && !Decoding;
+        private bool Investigating => Phase == GamePhase.Playing && !IsTimed && !Decoding;
+        public bool PreparingEscape => IsTimed && Phase == GamePhase.Playing && !Decoding;
+        public bool ClockRunning => IsTimed && Decoding;
         public bool CanExplore => Investigating && !string.IsNullOrEmpty(Viewed.exploreArt) &&
             (!IsAway || Array.IndexOf(Book.exploration.availableOnRevisit, Viewed.id) >= 0);
-        public bool CanDecode => Investigating && !IsAway && Array.IndexOf(selected, -1) < 0;
+        public bool CanDecode => PreparingEscape || (Investigating && !IsAway && Array.IndexOf(selected, -1) < 0);
         public bool CanSubmit => Decoding && Array.IndexOf(digits, string.Empty) < 0;
 
         // Each hint adds to the previous one's requirements. No hint gates a submission.
@@ -61,9 +66,20 @@ namespace PhantomThief
         }
 
         public int Selected(int row) => selected[row];
+        public RecordCardData DecodeRecord(int row) =>
+            IsTimed ? Current.cards[row] : Current.Card(row, selected[row]);
         public bool IsCrossed(int row, int column) => crossed[row, column];
         public bool IsMarked(int row, int digit, int column) => marked[row, digit, column];
         public string Digit(int index) => digits[index];
+
+        // Rows are read from the top left with the reference facet pointing up.
+        public static string Appraisal(int column) => column == 0 ? "●━●●" : "━━●●";
+        public bool IsRotated(int column) => rotated[column];
+        public void RotateAppraisal(int column)
+        {
+            if (Investigating && !IsAway && Current.id == 4 && column >= 0 && column < rotated.Length)
+                rotated[column] = !rotated[column];
+        }
 
         public void StartTraining()
         {
@@ -120,11 +136,10 @@ namespace PhantomThief
 
         public void ReadManual()
         {
-            if (Phase == GamePhase.Playing)
+            if (Phase == GamePhase.Playing && !IsTimed)
                 ManualRead = true;
         }
 
-        // The manual is opened explicitly from the notebook, even on the first lock.
         public bool StartDecode()
         {
             if (!CanDecode) return false;
@@ -132,13 +147,16 @@ namespace PhantomThief
             return true;
         }
 
-        public void BackToInvestigation() => Decoding = false;
+        public void BackToInvestigation()
+        {
+            if (!IsTimed) Decoding = false;
+        }
 
         public void ToggleMark(int row, int digit, int column)
         {
             if (!Decoding || digit != Position || row < 0 || row >= selected.Length ||
                 column < 0 || column >= Book.weights.Length ||
-                !Current.Card(row, selected[row]).HasDot(digit, column)) return;
+                !DecodeRecord(row).HasDot(digit, column)) return;
 
             marked[row, digit, column] = !marked[row, digit, column];
         }
@@ -176,28 +194,50 @@ namespace PhantomThief
         {
             if (!CanSubmit) return;
 
-            if (Input == Current.answer && RecordsMatch())
+            if (Input == Current.answer && (IsTimed || RecordsMatch()))
             {
                 Decoding = false;
                 Phase = GamePhase.Unlocked;
                 Feedback = string.Empty;
-                if (Current.id == 4)
-                    HasRuby = true;
                 return;
             }
 
             ClearInput();
+            if (IsTimed)
+            {
+                if (!Elapse(Book.submit.penaltySeconds))
+                    Feedback = $"잠금이 풀리지 않습니다.\n남은 시간 {Book.submit.penaltySeconds}초 차감";
+                return;
+            }
+
             Attempts--;
             if (Attempts == 0)
             {
                 Decoding = false;
                 Phase = GamePhase.Failed;
-                Feedback = "잠금 해제 실패";
+                Feedback = Current.id == 2 ? "잠입 실패" : "잠금 해제 실패";
             }
             else
             {
-                Feedback = $"잠금이 풀리지 않습니다. 남은 기회 {Attempts}회";
+                Feedback = Current.id == 2
+                    ? $"아니군. 이 위치에는 다른 전시품이 보관되어 있어.\n남은 기회 {Attempts}회"
+                    : $"잠금이 풀리지 않습니다. 남은 기회 {Attempts}회";
             }
+        }
+
+        // Preparation and retries wait for an explicit start. Only the live grid can expire.
+        public bool Elapse(double seconds)
+        {
+            if (!ClockRunning || !(seconds > 0)) return false;
+            RemainingSeconds = Math.Max(0, RemainingSeconds - seconds);
+            if (RemainingSeconds > 0) return false;
+
+            Viewed = Current;
+            Decoding = false;
+            ClearInput();
+            Phase = GamePhase.Failed;
+            Feedback = "탈출 실패";
+            return true;
         }
 
         private bool RecordsMatch()
@@ -213,6 +253,8 @@ namespace PhantomThief
             if (Phase != GamePhase.Unlocked || stageIndex == Book.stages.Length - 1)
                 return;
 
+            // The open case first exposes the hidden inclusion. Taking the ruby starts the alarm.
+            if (Current.id == 4) HasRuby = true;
             stageIndex++;
             Retried = false;
             Array.Clear(crossed, 0, crossed.Length);
@@ -261,8 +303,10 @@ namespace PhantomThief
             Phase = phase;
             Viewed = Current;
             Decoding = false;
-            Attempts = Book.submit.attempts;
+            Attempts = IsTimed ? 0 : Book.submit.attempts;
+            RemainingSeconds = IsTimed ? Book.submit.escapeSeconds : 0;
             Array.Fill(selected, -1);
+            Array.Clear(rotated, 0, rotated.Length);
             Array.Clear(marked, 0, marked.Length);
             ClearInput();
             Feedback = string.Empty;

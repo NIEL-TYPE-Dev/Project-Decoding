@@ -21,6 +21,12 @@ namespace PhantomThief
         private Chimes chimes;
         private CanvasGroup page;
         private Coroutine transition;
+        private double clockSample;
+#if MUSEUM_PLAYTEST || UNITY_EDITOR
+        // Local playtest timings exclude penalty seconds. No record IDs or typed digits are logged.
+        private double previousInput;
+        private bool firstSubmission;
+#endif
 
         private void Awake()
         {
@@ -46,8 +52,8 @@ namespace PhantomThief
             intro = new StoryView(ui, root, false, StartTraining, StartMission);
             training = new TrainingView(ui, root, Session, StartMission, chimes);
             ending = new StoryView(ui, root, true, () => { Session.Restart(); ShowPage(); });
-            puzzle = new PuzzleView(ui, root, Session, Select, Submit,
-                () => { Session.Next(); ShowPage(); }, () => { Session.Retry(); ShowPage(); },
+            puzzle = new PuzzleView(ui, root, Session, Select, StartDecode, Submit,
+                Advance, () => { Session.Retry(); ShowPage(); },
                 chimes.Turn, chimes.Key);
             navigation = new InputActionMap("Museum");
             navigation.AddAction("Previous", InputActionType.Button, "<Keyboard>/leftArrow").performed += _ => Move(-1);
@@ -138,17 +144,68 @@ namespace PhantomThief
             chimes.Card(row, Session.Selected(row) != -1);
         }
 
+        private void StartDecode()
+        {
+            if (puzzle.Reading || !Session.StartDecode()) return;
+            if (Session.ClockRunning)
+            {
+                clockSample = Time.unscaledTimeAsDouble;
+#if MUSEUM_PLAYTEST || UNITY_EDITOR
+                previousInput = clockSample;
+                firstSubmission = true;
+#endif
+            }
+            puzzle.Refresh();
+            chimes.Turn();
+        }
+
         private void Submit()
         {
+            UpdateClock();
             if (!Session.CanSubmit || puzzle.Reading) return;
             Session.Submit();
+#if MUSEUM_PLAYTEST || UNITY_EDITOR
+            if (Session.IsTimed)
+            {
+                string interval = firstSubmission ? "firstSubmit" : "resubmit";
+                Debug.Log($"[EscapeTiming] {interval}={clockSample - previousInput:F3}s " +
+                    $"remaining={Session.RemainingSeconds:F3}s result={Session.Phase}");
+                previousInput = clockSample;
+                firstSubmission = false;
+            }
+#endif
             puzzle.Refresh();
             if (Session.Phase == GamePhase.Unlocked)
             {
                 chimes.Open();
                 if (Session.Current.id == 5) StartCoroutine(Escape());
             }
+            else if (Session.Current.id == 2) chimes.Patrol();
             else chimes.Wrong();
+        }
+
+        private void Advance()
+        {
+            if (Session.Phase != GamePhase.Unlocked || Session.IsTimed) return;
+            Session.Next();
+            ShowPage();
+            if (Session.IsTimed) chimes.Alarm();
+        }
+
+        private void Update() => UpdateClock();
+
+        private void UpdateClock()
+        {
+            if (!Session.ClockRunning) return;
+            double now = Time.unscaledTimeAsDouble;
+            bool expired = Session.Elapse(now - clockSample);
+            clockSample = now;
+            if (expired)
+            {
+                puzzle.Refresh();
+                chimes.Patrol();
+            }
+            else puzzle.ShowTime();
         }
 
         private IEnumerator Escape()
@@ -169,6 +226,7 @@ namespace PhantomThief
             ending.Root.SetActive(end);
             puzzle.Root.SetActive(!start && !practice && !end);
             if (puzzle.Root.activeSelf) puzzle.Refresh();
+            if (Session.PreparingEscape) StartCoroutine(puzzle.RevealHatch());
             if (!animate) return;
             if (end) chimes.Escape();
             else chimes.Turn();

@@ -1,10 +1,11 @@
+using System.Collections;
 using UnityEngine;
 using UnityEngine.UI;
 
 namespace PhantomThief
 {
     // Original, texture-free illustrations. All coordinates are measured from the
-    // top left of the poster (560x620) or the puzzle illustration (416x294).
+    // top left of the poster (560x620), badge (100x100) or puzzle (416x294).
     [RequireComponent(typeof(CanvasRenderer))]
     public sealed class DeviceArt : MaskableGraphic
     {
@@ -14,18 +15,51 @@ namespace PhantomThief
 
         int stage;
         bool unlocked, rubyTaken;
+        Coroutine release;
+        float clampSlide = 1;
         VertexHelper mesh;
         float left, top, sx, sy;
-        float dx, dy, scale;
+        float dx, dy, scaleX, scaleY;
 
         public void Show(int stage, bool open, bool rubyTaken = false)
         {
             raycastTarget = false;
             if (this.stage == stage && unlocked == open && this.rubyTaken == rubyTaken) return;
+            bool opening = this.stage == 4 && stage == 4 && !unlocked && open && !rubyTaken;
+            ResetClamp();
             this.stage = stage;
             unlocked = open;
             this.rubyTaken = rubyTaken;
+            if (opening && isActiveAndEnabled && Application.isPlaying)
+                release = StartCoroutine(ReleaseClamp());
             SetVerticesDirty();
+        }
+
+        IEnumerator ReleaseClamp()
+        {
+            const float duration = .28f;
+            clampSlide = 0;
+            for (float elapsed = 0; elapsed < duration;)
+            {
+                yield return null;
+                elapsed += Time.unscaledDeltaTime;
+                clampSlide = Mathf.SmoothStep(0, 1, elapsed / duration);
+                SetVerticesDirty();
+            }
+            release = null;
+        }
+
+        void ResetClamp()
+        {
+            if (release != null) StopCoroutine(release);
+            release = null;
+            clampSlide = 1;
+        }
+
+        protected override void OnDisable()
+        {
+            ResetClamp();
+            base.OnDisable();
         }
 
         protected override void OnPopulateMesh(VertexHelper vertices)
@@ -36,37 +70,44 @@ namespace PhantomThief
             bool poster = stage == 0 || stage == 6;
             left = area.xMin;
             top = area.yMax;
-            sx = area.width / (poster ? 560 : 416);
-            sy = area.height / (poster ? 620 : 294);
+            sx = area.width / (poster ? 560 : stage == 12 ? 100 : 416);
+            sy = area.height / (poster ? 620 : stage == 12 ? 100 : 294);
             Place();
             switch (stage)
             {
                 case 0: case 6: Poster(stage == 6); break;
-                case 1: case 2: Entrance(stage == 2); break;
+                case 1: Entrance(); break;
+                case 2: if (unlocked) VaultMap(); else Gallery(); break;
                 case 3: Vault(); break;
                 case 4: DisplayCase(); break;
-                case 5: Skylight(); break;
-                case 7: DeskDetail(); break;
+                case 5: CeilingHatch(); break;
+                case 7: Gallery(); break;
                 case 8: BoothDetail(); break;
                 case 9: SealDetail(); break;
-                case 10: MotorPlateDetail(); break;
                 case 11: PracticeLock(); break;
-                case 12: CameraDetail(); break;
+                case 12: RubyInHand(); break;
+                case 13: CartDetail(); break;
+                case 14: RubyDetail(); break;
+                case 15: Appraisals(); break;
+                case 16: SensorDetail(); break;
+                case 17: PlaqueDetail(); break;
+                case 18: RailDetail(); break;
             }
             mesh = null;
         }
 
         // Local coordinate system for reusing a motif at a different size.
-        void Place(float x = 0, float y = 0, float zoom = 1)
+        void Place(float x = 0, float y = 0, float zoom = 1, float heightRatio = 1)
         {
             dx = x;
             dy = y;
-            scale = zoom;
+            scaleX = zoom;
+            scaleY = zoom * heightRatio;
         }
 
         void Point(float x, float y, int rgb, byte alpha = 255)
         {
-            var pos = new Vector3(left + (x * scale + dx) * sx, top - (y * scale + dy) * sy, 0);
+            var pos = new Vector3(left + (x * scaleX + dx) * sx, top - (y * scaleY + dy) * sy, 0);
             var tint = new Color32((byte)(rgb >> 16), (byte)(rgb >> 8), (byte)rgb, alpha);
             mesh.AddVert(pos, tint, Vector2.zero);
         }
@@ -204,7 +245,7 @@ namespace PhantomThief
             City(560, 436, 0x2a4068, 29, 126, 4);
             Box(Shadow, 0, 411, 560, 210, Ink);
             Place(ending ? 40 : 106, ending ? 268 : 212, ending ? 1.1f : 1.14f);
-            Facade(false, true);
+            Facade(true);
             Place();
             if (ending) Escape();
             else Lookout();
@@ -220,7 +261,7 @@ namespace PhantomThief
             City(416, 216, Blue, 18, 88, 3);
             City(416, 223, Navy, 26, 78, 4);
             Place(-14, 72, .5f);
-            Facade(false, true);
+            Facade(true);
             Place();
             Box(Shadow, 0, 203, 416, 19);
             // A scarf draped over the edge of the opposite roof.
@@ -319,30 +360,13 @@ namespace PhantomThief
             Quad(baseColor, l, b - cut, r, b - cut, r - cut, b, l + cut, b);
         }
 
-        void Entrance(bool treasury)
+        void Entrance()
         {
-            if (treasury)
-            {
-                Box(0x221c34, 0, 0, 416, 294, 0x955a50);
-                Disc(Gold, 208, 102, 144, 154, true);
-                for (int i = 0; i < 20; ++i)
-                {
-                    float x = i * 25 - 30;
-                    Line(Gold, 208, 88, x, 0, 1, 68);
-                }
-                for (int i = 0; i < 5; ++i)
-                    Ring(Brass, 208, 110, 106 + i * 13, i == 0 ? 4 : 1, 164, 120);
-            }
-            else
-            {
-                Sky(416, 218, 333, 51, 27);
-                City(416, 223, 0x283f64, 19, 100, 2);
-            }
+            Sky(416, 218, 333, 51, 27);
+            City(416, 223, 0x283f64, 19, 100, 2);
             Box(Navy, 0, 215, 416, 79, Ink);
-            Facade(treasury, false);
-            // Both workstations remain in reach after their doors open.
-            if (treasury) SecurityDesk();
-            else GateFixtures();
+            Facade(false);
+            GateFixtures();
         }
 
         void GateFixtures()
@@ -382,9 +406,9 @@ namespace PhantomThief
                 Box(Gold, x, y - 5, 7, 4);
                 if (i != 2) Box(Gold, x, y - 10, 6, 2);
             }
-            Box(Light, 264, 201, 15, 26, Gold);
-            Box(Brass, 267, 207, 9, 8);
-            Box(Brass, 267, 219, 9, 1.5f);
+            Box(0x82304a, 264, 201, 15, 26, 0x491c36);
+            Box(Gold, 267, 201, 1, 26);
+            Spark(273, 213, 5, Gold);
         }
 
         void BoothDetail()
@@ -467,16 +491,19 @@ namespace PhantomThief
             Spark(346, 198, 6);
             Disc(Gold, 312, 176, 3);
 
-            // The same crate is printed on the shipping rule and the packing log.
+            // Leather-bound seal register, independent of the two glass cabinets.
             Box(Ink, 188, 137, 44, 76);
-            Box(Light, 186, 134, 44, 76, 0xdfc18e);
-            Disc(Brass, 208, 137, 3);
-            Disc(Gold, 208, 136, 2);
-            Crate(208, 156);
-            Box(0x804237, 192, 173, 32, 2.5f);
-            for (int i = 0; i < 4; i++)
-                Box(Brass, 192, 181 + 6 * i, i == 3 ? 17 : 31, 2);
-            Tri(Brass, 222, 210, 222, 202, 230, 202);
+            Box(Light, 188, 139, 42, 71, Gold);
+            Box(0x97354a, 186, 134, 42, 72, 0x491c36);
+            Box(Gold, 192, 134, 1, 72);
+            for (int y = 141; y <= 197; y += 56) Box(Gold, 186, y, 6, 3);
+            Box(Brass, 197, 143, 26, 2);
+            Disc(Gold, 210, 158, 6);
+            Box(Gold, 207, 161, 6, 8);
+            Box(Gold, 201, 168, 18, 4);
+            Box(Light, 199, 174, 22, 2);
+            Box(Brass, 197, 191, 26, 2);
+            Box(0xd63849, 214, 206, 6, 11);
 
             Box(0x724a43, 0, 250, 416, 23, 0x382237);
             Box(Gold, 0, 271, 416, 5, Brass);
@@ -487,324 +514,191 @@ namespace PhantomThief
             Spark(208, 285, 6, Gold);
         }
 
-        void Crate(float x, float y)
+        void Gallery()
         {
-            const int wood = 0x844d35;
-            Box(wood, x - 12, y - 10, 24, 20);
-            Box(Gold, x - 10, y - 8, 20, 16);
-            for (int i = -1; i <= 1; ++i) Box(Brass, x + 5 * i, y - 8, 1, 16);
-            Line(wood, x - 10, y - 8, x + 10, y + 8, 2);
-            Line(wood, x - 10, y + 8, x + 10, y - 8, 2);
+            Sky(416, 105, 253, 44, 26);
+            City(416, 104, 0x263d60, 22, 42, 3);
+            Box(Shadow, 0, 90, 416, 204, Ink);
+            Box(Navy, 0, 203, 416, 91, Ink);
+            for (int i = -5; i <= 5; ++i)
+                Line(Blue, 208 + i * 39, 201, 208 + i * 69, 294, 1);
+            Box(Blue, 0, 239, 416, 1);
+            Box(Blue, 0, 285, 416, 1);
+            for (int x = 22; x <= 394; x += 62)
+            {
+                Box(Shadow, x - 4, 0, 8, 94);
+                Box(Steel, x - 3, 0, 1, 94);
+                Box(Brass, x - 7, 78, 14, 12, Gold);
+            }
+            Box(Shadow, 0, 18, 416, 5);
+            Box(Brass, 0, 22, 416, 1);
+            Box(Blue, 0, 88, 416, 8);
+            Box(Gold, 0, 90, 416, 2);
+            // Only the six fixed plinths and their nameplates remain.
+            for (int x = 53; x < 394; x += 62)
+            {
+                Box(Blue, x - 29, 102, 58, 60, Navy);
+                Quad(Steel, x - 23, 93, x + 23, 93, x + 30, 108, x - 30, 108, 255, Blue);
+                Disc(Ice, x, 101, 21, 154, false, .2f);
+                Box(Ice, x - 30, 108, 60, 2);
+                Box(Brass, x - 24, 121, 48, 25, Gold);
+                Box(Shadow, x - 22, 123, 44, 21);
+                Box(Gold, x - 15, 129, 30, 3);
+                Box(Brass, x - 11, 136, 22, 2);
+                Box(Brass, x - 29, 157, 58, 3);
+            }
+            Quad(Ice, 221, 28, 284, 28, 208, 294, -40, 294, 42, Ice, 0);
+            Track(185, .5f);
+            // Foreshorten the parked cart so all three slots and both wheels fit.
+            Place(201, 199, .5f, .65f);
+            Cart();
+            Place();
         }
 
-        void SecurityDesk()
+        void PlaqueDetail()
         {
-            // A single workstation, with access logs and corridor footage side by side.
-            Box(Shadow, 57, 239, 302, 54, Ink);
-            Box(Brass, 66, 247, 284, 40);
-            Box(Navy, 68, 249, 280, 36);
-            Spark(90, 267, 10, Gold);
-            Spark(326, 267, 10, Gold);
-            Quad(0x94644f, 74, 224, 342, 224, 365, 237, 51, 237, 255, 0x573743);
-            Box(Gold, 51, 237, 314, 5, Brass);
-            Box(Ink, 98, 227, 44, 5); Box(Ink, 113, 212, 14, 19);
-            Disc(0x65edff, 120, 196, 76, 82, true);
-            Box(Steel, 66, 164, 108, 58, Shadow);
-            Box(Ink, 68, 166, 104, 55);
-            Box(0x295270, 72, 170, 96, 45, Shadow);
-            Box(Ice, 77, 176, 34, 3);
-            for (int i = 0; i < 4; i++)
+            Box(Shadow, 0, 0, 416, 294, Blue);
+            Box(Ink, 0, 214, 416, 80);
+            Disc(Ice, 208, 0, 198, 115, true);
+            for (int x = 43; x < 403; x += 66)
             {
-                Box(0x95ece9, 77, 185 + i * 7, 6, 2);
-                Box(Ice, 86, 185 + i * 7, 25 - i % 2 * 8, 2);
+                Quad(Steel, x - 24, 54, x + 24, 54, x + 32, 93, x - 32, 93, 255, Blue);
+                Disc(Ice, x, 75, 23, 160, false, .46f);
+                Box(Ice, x - 32, 92, 64, 3);
+                Box(Shadow, x - 31, 95, 62, 137, Navy);
+                Box(Gold, x - 32, 104, 64, 107, Brass);
+                Box(Shadow, x - 30, 106, 60, 103);
+                Box(Brass, x - 20, 151, 40, 1);
+                Spark(x, 199, 4, Gold);
+                Box(Brass, x - 31, 226, 62, 3);
             }
-            Box(Steel, 117, 170, 1, 45);
-            Quad(Steel, 120, 173, 165, 173, 150, 187, 136, 187);
-            Quad(Blue, 120, 213, 135, 201, 150, 201, 165, 213);
-            Box(0x95ece9, 136, 186, 14, 15);
-            Disc(0xff9973, 161, 178, 2.5f);
-            // A bound booklet and open ledger on the counter.
-            Box(Ink, 151, 230, 112, 5);
-            Box(Light, 154, 228, 39, 4);
-            Box(0x287371, 151, 224, 43, 5);
-            Box(Gold, 155, 224, 3, 5);
-            Box(0x84263e, 202, 229, 61, 4);
-            Quad(Light, 205, 224, 232, 227, 232, 232, 203, 230);
-            Quad(Gold, 232, 227, 258, 224, 262, 230, 232, 232);
-            Box(0xffca89, 190, 226, 10, 6);
-            // Brass lamp on the opposite end of the counter.
-            Disc(Ink, 300, 229, 23, 255, false, .18f);
-            Box(Brass, 297, 180, 6, 49);
-            Disc(Gold, 300, 194, 54, 154, true);
-            Disc(Light, 300, 192, 8);
-            Quad(0x4e8385, 283, 170, 317, 170, 329, 193, 271, 193, 255, 0x1a4148);
-            Box(Gold, 271, 191, 58, 3);
-            Box(0x47708b, 279, 199, 16, 20, Navy);
-            Disc(Light, 287, 206, 3);
-            Box(Light, 305, 199, 16, 20, Gold);
-            Box(Brass, 309, 204, 8, 7);
         }
 
-        void DeskDetail()
+        void Track(float y, float size)
         {
-            // Tall panes behind the night shift's desk.
-            Sky(416, 150, 234, 20, 17);
-            City(416, 150, 0x314c70, 23, 94, 5);
-            City(416, 150, Navy, 31, 63, 2);
-            for (int x = 6; x < 416; x += 99)
+            // One continuous line with a steel stop at left and an open coupling at right.
+            Box(Ink, 18, y - 34 * size, 380, 68 * size);
+            Box(Steel, 22, y - 29 * size, 372, 58 * size, Navy);
+            Box(Shadow, 25, y - 20 * size, 366, 40 * size);
+            Box(Ice, 38, y - 6 * size, 354, 13 * size, Steel);
+            for (int x = 62; x < 356; x += 27)
             {
-                Box(Ink, x, 0, 9, 150);
-                Box(Steel, x + 1, 0, 1, 150);
+                Disc(Blue, x, y - 13 * size, 3 * size);
+                Disc(Blue, x, y + 13 * size, 3 * size);
             }
-            Box(Ink, 0, 34, 416, 4);
-            Box(Shadow, 0, 133, 416, 18);
-            Box(Brass, 0, 135, 416, 2);
-            Box(0x724a43, 0, 149, 416, 129, 0x382237);
-            Box(0x422435, 0, 278, 416, 16, Ink);
-            Box(Gold, 0, 277, 416, 5, Brass);
-            for (int x = 0; x < 416; x += 23) Box(Brass, x + 9, 286, 7, 4);
-            // Inlaid leather writing surface, with a pool of lamplight.
-            Quad(Brass, 34, 166, 382, 166, 426, 268, -10, 268);
-            Quad(Navy, 36, 168, 380, 168, 422, 266, -6, 266, 255, Shadow);
-            Disc(0xffb860, 335, 168, 164, 150, true, .59f);
-            Disc(Ink, 335, 163, 44, 160, false, .18f);
-            Disc(Brass, 335, 160, 35, 255, false, .18f);
-            Disc(Gold, 335, 157, 31, 255, false, .15f);
-            Box(Brass, 330, 69, 10, 88);
-            Box(Light, 332, 69, 3, 88);
-            Disc(Brass, 335, 143, 10);
-            Disc(Gold, 332, 140, 6);
-            Disc(Gold, 335, 87, 92, 179, true);
-            Quad(Light, 285, 88, 385, 88, 427, 178, 243, 178, 67, Gold, 0);
-            Disc(Light, 335, 84, 15);
-            Line(Gold, 373, 85, 373, 125, 1.5f);
-            Disc(Gold, 373, 126, 3);
-            Disc(Brass, 335, 39, 7);
-            Quad(0x559894, 301, 40, 369, 40, 387, 86, 283, 86, 255, 0x103943);
+            Box(Ink, 27, y - 40 * size, 31, 80 * size);
+            Box(Gold, 30, y - 37 * size, 25, 74 * size, Brass);
+            for (int i = -1; i <= 1; i++) Disc(Shadow, 43, y + i * 24 * size, 5 * size);
+            for (int s = -1; s <= 1; s += 2)
+            {
+                float edge = y + s * 18 * size;
+                Box(Brass, 360, edge - 10 * size, 38, 20 * size, Gold);
+                Disc(Navy, 371, edge, 5 * size);
+            }
+        }
+
+        void RailDetail()
+        {
+            Box(Shadow, 0, 0, 416, 294, Blue);
+            for (int x = 11; x < 416; x += 43)
+            {
+                Box(Navy, x, 0, 2, 294);
+                Box(Ice, x + 2, 0, 1, 294, -1, 48);
+            }
+            Box(Ink, 0, 179, 416, 115, Navy);
+            Track(154, 1);
+            Line(Gold, 43, 95, 43, 110, 2);
+            Line(Gold, 372, 95, 372, 121, 2);
+            Disc(Gold, 43, 111, 3);
+            Disc(Gold, 372, 121, 3);
+        }
+
+        void CartDetail()
+        {
+            Box(Navy, 0, 0, 416, 294, Ink);
+            Disc(Ice, 208, 70, 220, 87, true, .8f);
+            Box(Shadow, 0, 247, 416, 47);
+            Disc(Ink, 208, 258, 203, 215, false, .09f);
+            Cart();
+        }
+
+        void Cart()
+        {
+            for (int x = 66; x <= 350; x += 284)
+            {
+                Disc(Ink, x, 244, 22);
+                Ring(Steel, x, 244, 17, 4);
+                Disc(Gold, x, 244, 6);
+            }
+            Quad(Steel, 46, 72, 368, 72, 394, 125, 22, 125, 255, Blue);
+            Box(Ice, 46, 71, 322, 3);
+            Box(Shadow, 22, 123, 372, 118, Navy);
+            Box(Gold, 22, 123, 372, 5, Brass);
+            // Three recesses. The near end accepts a case and the far end has a stop.
+            for (int x = 95; x <= 320; x += 112)
+            {
+                Quad(Ice, x - 43, 79, x + 43, 79, x + 48, 115, x - 48, 115);
+                Quad(Ink, x - 41, 81, x + 41, 81, x + 45, 113, x - 45, 113);
+                Quad(Navy, x - 38, 89, x + 38, 89, x + 40, 110, x - 40, 110);
+            }
+            Quad(Navy, 365, 31, 394, 67, 394, 123, 365, 72);
+            Line(Gold, 365, 31, 394, 67, 5);
+            Line(Brass, 394, 67, 394, 123, 5);
+            for (int x = 32; x <= 214; x += 182)
+            {
+                Box(Gold, x, 135, 170, 95, Brass);
+                Box(Navy, x + 3, 138, 164, 89, Shadow);
+                Box(Brass, x + 14, 186, 142, 1);
+                for (int i = 0; i < 3; ++i)
+                    Box(Steel, x + 22, 194 + i * 9, i == 2 ? 79 : 126, 3);
+            }
+        }
+
+        void VaultMap()
+        {
+            Box(Ink, 0, 0, 416, 294, Navy);
+            Box(Brass, 16, 16, 384, 262, Gold);
+            Box(0x1d415a, 19, 19, 378, 256, 0x10233a);
+            for (int x = 32; x < 394; x += 16) Box(Ice, x, 20, 1, 254, -1, 25);
+            for (int y = 32; y < 274; y += 16) Box(Ice, 20, y, 376, 1, -1, 25);
+            // Floor plan with the seventh safe marked in the lower row.
+            for (int i = 0; i < 8; ++i)
+            {
+                int x = 53 + i % 4 * 80, y = i < 4 ? 56 : 152;
+                bool found = i == 6;
+                int line = found ? Gold : Ice;
+                Box(line, x, y, 70, 54);
+                Box(found ? 0x72283d : Navy, x + 2, y + 2, 66, 50);
+                int door = y + (i < 4 ? 52 : 0);
+                Box(Navy, x + 22, door, 26, 2);
+                Line(line, x + 22, door, x + 35, door + (i < 4 ? -11 : 11), 1.5f);
+                Ring(line, x + 35, y + 27, 11, 1.4f);
+                if (found)
+                {
+                    Disc(Gold, x + 35, y + 27, 34, 135, true);
+                    Spark(x + 35, y + 27, 18);
+                }
+                else Disc(Steel, x + 35, y + 27, 3);
+            }
+            for (int x = 39; x < 246; x += 14) Box(Gold, x, 130, 7, 2);
+            for (int y = 130; y < 168; y += 12) Box(Gold, 247, y, 2, 6);
+            Box(Brass, 44, 220, 328, 1);
+            Box(Shadow, 44, 222, 328, 38);
+        }
+
+        void Facade(bool poster)
+        {
+            const int stone = Blue, trim = Steel, edge = Ice;
+            Quad(0x7aa2bd, 159, 49, 257, 49, 296, 93, 120, 93, 255, 0x293f61);
+            Box(Ice, 158, 47, 100, 3);
             for (int i = -2; i <= 2; ++i)
-                Line(Gold, 335 + i * 13, 40, 335 + i * 19, 86, 1, 105);
-            Box(Gold, 300, 40, 70, 3);
-            Box(Gold, 282, 85, 106, 4, Light);
-            NightMonitor();
-            ShiftReports();
-            LooseMemo();
-            Place(10, 36, .8f);
-            PolicyBook();
-            Place();
-            Ledger();
-        }
-
-        void ShiftReports()
-        {
-            // Separate clipboards on the lamp stand, one on each side of its stem.
-            Box(Shadow, 270, 97, 128, 5);
-            for (int x = 269; x <= 338; x += 69)
-            {
-                bool night = x == 269;
-                Box(Ink, x + 2, 96, 57, 68);
-                Box(night ? Steel : Brass, x, 93, 57, 68);
-                Box(night ? Blue : Light, x + 2, 95, 53, 64, night ? Navy : 0xf1ca94);
-                Box(Brass, x + 17, 93, 23, 7, Gold);
-                Box(Light, x + 17, 93, 23, 1.5f);
-                int rule = night ? Ice : 0x804237;
-                Box(rule, x + 8, 130, 41, 1);
-                for (int i = 0; i < 3; i++)
-                {
-                    Box(rule, x + 9, 136 + i * 7, 3, 3);
-                    Box(rule, x + 16, 136 + i * 7, i == 2 ? 21 : 30, 2);
-                }
-            }
-            Disc(Light, 295, 115, 10);
-            Disc(Blue, 299, 111, 9);
-            Spark(307, 113, 4);
-            Spark(282, 107, 2);
-            Crate(366, 115);
-        }
-
-        void LooseMemo()
-        {
-            // A handwritten slip tucked behind the teal handbook.
-            Quad(Ink, 141, 196, 185, 196, 178, 260, 132, 260);
-            Quad(0xffefce, 126, 194, 184, 194, 176, 258, 126, 258, 255, 0xf5b479);
-            Tri(Brass, 165, 258, 166, 248, 177, 248);
-            Box(0xb54b42, 151, 194, 6, 13);
-            Tri(0xb54b42, 151, 207, 157, 207, 151, 211);
-            for (int i = 0; i < 5; i++)
-            {
-                int x = 146 - i, y = 216 + 6 * i;
-                Line(Blue, x, y, x + 8, y - 2, 1.7f);
-                Line(Blue, x + 8, y - 2, x + 10, y, 1.7f);
-                Line(Blue, x + 10, y, x + 28 - (i * 5) % 12, y - 2, 1.7f);
-            }
-            Line(0xb54b42, 141, 244, 160, 242, 2);
-        }
-
-        void NightMonitor()
-        {
-            Disc(0x72d8ff, 140, 118, 145, 115, true, .62f);
-            Box(Ink, 125, 149, 31, 20);
-            Box(Steel, 126, 154, 3, 15);
-            Quad(Blue, 98, 165, 183, 165, 193, 173, 88, 173, 255, Ink);
-            Box(Steel, 89, 172, 103, 1);
-            Box(Ice, 23, 47, 235, 112, Steel);
-            Box(Ink, 25, 49, 231, 108);
-            Box(0x214c69, 31, 55, 219, 93, Shadow);
-            Disc(0x88ffd7, 243, 152, 1.5f);
-            const int cyan = 0x93f2e4;
-            Box(cyan, 39, 64, 61, 4);
-            Box(0x51839b, 39, 74, 86, 1);
-            for (int i = 0; i < 6; ++i)
-            {
-                int y = 80 + i * 11;
-                Box(cyan, 39, y, 9, 3);
-                Box(Ice, 53, y, 21, 3);
-                Box(0x6aa7bd, 80, y, 44 - (i * 7) % 21, 3);
-            }
-            Box(0x7b2d3f, 37, 119, 88, 22);
-            Tri(0xffbd80, 49, 122, 57, 137, 41, 137);
-            Box(Shadow, 48, 127, 2, 5);
-            Box(Shadow, 48, 133, 2, 2);
-            Box(0xffbd80, 62, 125, 52, 3);
-            Box(0xffbd80, 62, 132, 38, 2);
-            Quad(Ice, 68, 55, 94, 55, 54, 148, 31, 148, 16);
-
-            // A still frame recovered from the corridor camera. No time code survived.
-            Box(0x5c8fa8, 133, 55, 1, 93);
-            Box(Ink, 136, 57, 112, 89);
-            Place(140, 65, .25f);
-            CameraDetail();
-            Place();
-        }
-
-        void CameraDetail()
-        {
-            Box(Navy, 0, 0, 416, 294, Shadow);
-            Quad(Blue, 0, 0, 386, 0, 191, 82, 84, 82, 255, Steel);
-            Box(Ice, 84, 82, 107, 86, Steel);
-            Box(Blue, 135, 82, 3, 86);
-            for (int i = 0; i < 3; i++)
-            {
-                Box(0x477896, 13 + i * 28, 28 + i * 23, 10 - i * 2, 196 - i * 32);
-                Box(Ice, 73 + i * 29, 17 + i * 25, 119 - i * 38, 4);
-            }
-            // Uniformed guard rising from the chair, pen left beside the register.
-            Box(Ink, 141, 156, 66, 78);
-            Box(Blue, 146, 161, 56, 67, Navy);
-            Quad(Ink, 75, 125, 121, 106, 161, 137, 159, 221);
-            Quad(Ink, 73, 125, 135, 150, 150, 230, 52, 230);
-            Quad(Blue, 79, 121, 126, 110, 156, 136, 100, 170, 255, Navy);
-            Tri(Ice, 78, 121, 116, 113, 82, 169);
-            Tri(Shadow, 80, 137, 88, 134, 81, 169);
-            Quad(Shadow, 122, 128, 150, 133, 165, 180, 139, 186);
-            Line(Steel, 144, 140, 159, 175, 2);
-            Quad(Blue, 139, 181, 158, 175, 181, 195, 161, 202, 255, Shadow);
-            Quad(Ice, 162, 196, 179, 191, 193, 202, 168, 204);
-            Quad(Ice, 81, 66, 128, 76, 118, 112, 88, 119, 255, Steel);
-            Tri(Ice, 83, 77, 75, 94, 95, 96);
-            Quad(Ink, 101, 73, 129, 68, 123, 107, 112, 101);
-            Quad(Blue, 69, 53, 127, 42, 137, 63, 82, 82, 255, Ink);
-            Quad(Ink, 77, 74, 132, 61, 124, 76, 55, 85);
-            Line(Ice, 77, 73, 130, 60, 2);
-            Disc(Ice, 86, 62, 5);
-            Disc(Ink, 88, 87, 2);
-            Box(Steel, 0, 205, 416, 58, Blue);
-            Box(Ink, 0, 263, 416, 31);
-            Quad(Ice, 84, 209, 153, 209, 177, 253, 70, 253);
-            for (int i = 0; i < 4; i++) Box(Blue, 92, 216 + i * 9, 52, 2);
-            Line(Ink, 174, 217, 206, 231, 5);
-            Line(Ice, 174, 216, 206, 230, 1.5f);
-            Line(Ice, 168, 237, 233, 175, 1.5f);
-            for (int y = 4; y < 294; y += 5) Box(Ice, 0, y, 416, 1, -1, 29);
-            Box(Ice, 22, 20, 5, 15);
-            Box(Ice, 32, 20, 5, 15);
-
-            // Enlarged document. Only the upper signature line has ink on it.
-            Box(Ink, 225, 32, 177, 238);
-            Box(Ice, 221, 28, 177, 238);
-            Box(Shadow, 224, 31, 171, 232);
-            Box(0xd9eaf4, 231, 76, 157, 179, 0xabcedf);
-            Box(Steel, 231, 164, 157, 1);
-            Box(Blue, 244, 146, 131, 1);
-            Box(Blue, 244, 233, 131, 1);
-            Line(Navy, 251, 142, 273, 121, 2.5f);
-            Line(Navy, 273, 121, 265, 152, 2.5f);
-            Line(Navy, 265, 152, 290, 126, 2.5f);
-            Line(Navy, 290, 126, 281, 142, 2.5f);
-            Line(Navy, 281, 142, 305, 134, 2.5f);
-            Line(Navy, 305, 134, 312, 141, 2.5f);
-            Line(Navy, 312, 141, 353, 132, 2.5f);
-        }
-
-        void PolicyBook()
-        {
-            // A cloth-bound handbook with a brass key on its cover.
-            Quad(Ink, 53, 184, 164, 184, 152, 271, 32, 271);
-            Quad(0xb98052, 60, 183, 158, 183, 147, 266, 35, 266, 255, Light);
-            Quad(0x337572, 52, 180, 158, 180, 147, 258, 34, 258, 255, 0x12394b);
-            Quad(0x163b45, 52, 180, 65, 180, 49, 258, 34, 258);
-            Line(Gold, 69, 186, 150, 186, 1.6f);
-            Line(Gold, 150, 185, 141, 252, 1.6f);
-            Line(Gold, 141, 252, 55, 252, 1.6f);
-            Line(Gold, 55, 252, 69, 185, 1.6f);
-            Ring(Gold, 94, 213, 10, 3.5f);
-            Box(Gold, 102, 211, 20, 4);
-            Box(Gold, 112, 214, 3, 5);
-            Box(Gold, 118, 214, 4, 7);
-            Box(Gold, 75, 233, 49, 2);
-            Box(Brass, 84, 239, 29, 1);
-            for (int y = 193; y < 250; y += 40)
-                Line(Gold, 51 - (y - 193) / 5, y, 61 - (y - 193) / 5, y, 3);
-        }
-
-        void Ledger()
-        {
-            // Open ledger, curved page edges and a ribbon marking the current spread.
-            Quad(Ink, 191, 188, 372, 188, 393, 271, 179, 271);
-            Quad(0x953f47, 187, 186, 368, 186, 389, 267, 181, 267);
-            for (int side = -1; side <= 1; side += 2)
-            {
-                int edge = 277 + side * 85, foot = 284 + side * 96;
-                Quad(Brass, 277, 190, edge, 187, foot, 262, 284, 265);
-                Quad(Light, 277, 185, edge, 179, foot, 254, 284, 259, 255, 0xead0a5);
-                Quad(Brass, 277, 185, 277 + side * 13, 184, 284 + side * 14, 258, 284, 259,
-                    88, Brass, 59);
-                Line(0x854747, 277 + side * 12, 194, edge - side * 8, 190, 2);
-                Line(Brass, 277 + side * 31, 194, 283 + side * 36, 253);
-                for (int i = 0; i < 6; ++i)
-                {
-                    int y = 204 + i * 9, x = 279 + i;
-                    Line(Brass, x + side * 8, y, x + side * (78 + i), y - 4, 1, 128);
-                    Line(Blue, x + side * 15, y - 4, x + side * 26, y - 5, 1.8f);
-                    Line(Blue, x + side * 39, y - 5, x + side * (70 - (7 * i) % 18), y - 7, 1.6f);
-                }
-            }
-            Line(Brass, 277, 185, 284, 259, 1.5f);
-            Quad(0xad3547, 328, 257, 339, 256, 345, 275, 333, 275);
-            Tri(0x2c1e2c, 333, 275, 338, 270, 345, 275);
-        }
-
-        void Facade(bool treasury, bool poster)
-        {
-            int stone = treasury ? 0x80534e : Blue;
-            int trim = treasury ? 0xd7925c : Steel;
-            int edge = treasury ? Gold : Ice;
-            if (!treasury)
-            {
-                Quad(0x7aa2bd, 159, 49, 257, 49, 296, 93, 120, 93, 255, 0x293f61);
-                Box(Ice, 158, 47, 100, 3);
-                for (int i = -2; i <= 2; ++i)
-                    Line(Navy, 208 + 23 * i, 49, 208 + 43 * i, 93, 3);
-                Box(Blue, 146, 60, 124, 2);
-                // A smaller view of the sliding roof and the hoist rail.
-                Box(Shadow, 163, 32, 90, 15);
-                Box(Ice, 166, 34, 84, 12, Blue);
-                for (int x = 180; x <= 236; x += 14) Box(Navy, x - 1, 34, 2, 12);
-                Box(Shadow, 154, 29, 108, 5);
-                Box(Steel, 154, 29, 108, 1);
-                Box(Gold, 170, 30, 20, 5, Brass);
-                for (int x = 171; x <= 186; x += 5) Line(Ink, x, 35, x + 2, 31, 2);
-                Spark(241, 36, 5);
-            }
+                Line(Navy, 208 + 23 * i, 49, 208 + 43 * i, 93, 3);
+            Box(Blue, 146, 60, 124, 2);
+            Box(Shadow, 182, 32, 52, 15);
+            Box(Steel, 185, 34, 46, 12, Navy);
+            Box(Ice, 178, 30, 60, 3);
+            Box(Gold, 203, 37, 10, 3);
+            Spark(234, 34, 5);
             Box(Ink, 0, 159, 416, 112);
             for (int x = 8; x <= 399; x += 19)
                 Box(Brass, x, 183, 9, 57, Gold);
@@ -855,22 +749,13 @@ namespace PhantomThief
             if (!poster && unlocked)
             {
                 Box(0x283b56, 162, 166, 92, 102, Ink);
-                if (treasury)
-                {
-                    Box(Steel, 177, 173, 62, 57);
-                    Box(Navy, 180, 176, 56, 51);
-                    Ring(Gold, 208, 198, 16, 3);
-                    Disc(Gold, 208, 198, 5);
-                    for (int i = 0; i < 3; i++)
-                        Line(Gold, 208, 198, 208 + Mathf.Sin(i * 2.1f) * 16, 198 - Mathf.Cos(i * 2.1f) * 16, 2);
-                }
-                else
-                {
-                    Box(Brass, 179, 187, 58, 67);
-                    Box(0x593241, 182, 190, 52, 64);
-                    Box(Brass, 207, 190, 2, 64);
-                    Spark(208, 218, 12);
-                }
+                // Moonlit stands seen through the open entrance.
+                Quad(Ice, 201, 166, 215, 166, 245, 241, 171, 241, 105, Ice, 8);
+                Box(Blue, 176, 213, 64, 19, Navy);
+                Box(Steel, 176, 211, 64, 4);
+                for (int x = 179; x < 238; x += 10)
+                    Box(Gold, x, 219, 7, 4);
+                Box(Brass, 176, 229, 64, 2);
                 Quad(Gold, 179, 253, 237, 253, 261, 267, 155, 267, 98);
                 for (int s = -1; s <= 1; s += 2)
                 {
@@ -884,11 +769,11 @@ namespace PhantomThief
                 for (int x = 156; x <= 210; x += 54)
                 {
                     Box(Brass, x, 167, 50, 101);
-                    Box(treasury ? 0x5e3041 : Navy, x + 2, 169, 46, 99, Shadow);
+                    Box(Navy, x + 2, 169, 46, 99, Shadow);
                     Box(poster ? Gold : trim, x + 8, 175, 34, 48, poster ? Brass : stone);
                     Box(trim, x + 8, 230, 34, 30, stone);
                 }
-                if (!poster) Padlock(208, treasury ? 197 : 218);
+                if (!poster) Padlock(208, 218);
             }
             for (int i = 0; i < 3; i++)
             {
@@ -926,8 +811,8 @@ namespace PhantomThief
             if (unlocked)
             {
                 Box(Navy, 109, 50, 204, 181, Shadow);
-                Place(80, 55, .65f);
-                Case(rubyTaken);
+                Place(108, 55, .65f);
+                Case(rubyTaken, rubyTaken);
                 Place();
                 Quad(Steel, 91, 41, 14, 14, 14, 279, 91, 240, 255, Blue);
                 Quad(Shadow, 86, 48, 24, 30, 24, 263, 86, 232);
@@ -967,6 +852,18 @@ namespace PhantomThief
             Ring(Gold, 208, 140, 51, 7);
             Padlock(208, 140);
             Place();
+            // Brass instructions on the left remain separate from the broken wax.
+            Box(Ink, 33, 103, 98, 100);
+            Box(Gold, 36, 106, 92, 94, Brass);
+            Box(Navy, 39, 109, 86, 88, Shadow);
+            Box(Gold, 58, 118, 48, 4);
+            Box(Brass, 46, 129, 72, 1);
+            for (int y = 137; y <= 179; y += 14)
+            {
+                Box(Gold, 47, y, 7, 7);
+                Box(Ice, 59, y, 55, 2);
+                Box(Steel, 59, y + 5, y == 179 ? 27 : 40, 2);
+            }
             // A cluster of impressions across the door seam, without an owner order.
             Box(0x662637, 271, 120, 79, 37);
             Box(0xdb7055, 271, 122, 79, 2);
@@ -1029,22 +926,88 @@ namespace PhantomThief
             }
         }
 
-        void Ruby(float x, float y, float r)
+        // The same cut is used on the stand, through the loupe and after the theft.
+        void Ruby(float x, float y, float r, bool glow = true)
         {
-            Disc(0xff3b50, x, y, r * 2.6f, 138, true);
-            float l = x - r, h = x + r, t = y - .5f * r, b = y + .77f * r;
-            float a = x - .6f * r, c = x + .6f * r, m = x - r * .43f, n = x + r * .43f;
-            Tri(0xff6571, l, y, a, t, m, y);
-            Tri(0xffc7bc, a, t, x, t, m, y);
-            Tri(0xff4559, m, y, x, t, n, y);
-            Tri(0xff99a0, x, t, c, t, n, y);
-            Tri(0xeb1647, n, y, c, t, h, y);
-            Tri(0xda103a, l, y, m, y, x, b);
-            Tri(0xff2c42, m, y, n, y, x, b);
-            Tri(0xa60639, n, y, h, y, x, b);
-            Line(0xffc5c5, l, y, h, y, 1);
-            Spark(a, t, r * .45f, 0xffffff);
-            Spark(h, y, r * .22f);
+            if (glow) Disc(0xff3b50, x, y, r * 1.95f, 150, true);
+            float l = x - r, h = x + r, t = y - .78f * r, b = y + .78f * r;
+            float a = x - .55f * r, c = x + .55f * r, u = y - .34f * r, v = y + .34f * r;
+            Quad(0xff697c, a, t, c, t, h, u, l, u);
+            Quad(0xec123f, l, u, h, u, h, v, l, v, 255, 0xcb0739);
+            Quad(0xa30532, l, v, h, v, c, b, a, b);
+            Tri(0xffbdbe, l, u, a, t, a, u);
+            Tri(0xff3857, a, t, c, t, x, u);
+            Tri(0xd70633, c, t, h, u, c, u);
+            Tri(0xff4c68, l, u, a, u, l, v);
+            Tri(0x83092c, h, u, c, v, h, v);
+            Tri(0xff3f5b, l, v, a, v, a, b);
+            Tri(0x760d31, x, v, c, b, a, b);
+            Tri(0xe41744, c, v, h, v, c, b);
+            Box(0xff3754, a, y - .56f * r, c - a, 1.12f * r, 0xde0b40);
+            Line(0xffcad2, a, t, c, t, 1.6f);
+            Line(0xffeff1, l, u, a, t, 1.6f);
+            Line(0xff8593, a, t, a, b, 1.4f);
+            Line(0xff8593, c, t, c, b, 1.4f);
+            Spark(a, t, r * .25f, 0xffffff);
+            Spark(h, u, r * .18f);
+        }
+
+        void RubyInHand()
+        {
+            const int glove = 0xfff9eb;
+            Ruby(49, 35, 32, false);
+            // Upturned fingers and palm, with the thumb over the lower facet.
+            Line(Ice, 63, 65, 83, 46, 10);
+            Disc(Ice, 83, 46, 5);
+            Line(glove, 64, 70, 91, 52, 11);
+            Disc(glove, 91, 52, 5.5f);
+            Quad(glove, 24, 64, 63, 59, 76, 69, 41, 85, 255, Ice);
+            Tri(Ice, 41, 85, 76, 69, 69, 75);
+            Line(Steel, 40, 60, 61, 64, 12);
+            Disc(Steel, 61, 64, 6);
+            Line(glove, 37, 56, 61, 61, 12);
+            Disc(glove, 61, 61, 6);
+            Tri(glove, 22, 65, 38, 50, 43, 65);
+            Quad(Blue, 21, 58, 46, 83, 29, 99, 4, 76, 255, Shadow);
+            Line(Gold, 21, 58, 46, 83, 5);
+            Disc(Gold, 24, 80, 4);
+        }
+
+        void MountedRuby(float x, float y, float r, bool released)
+        {
+            Ruby(x, y, r);
+            for (int s = -1; s <= 1; s += 2)
+            {
+                float cx = x + s * r * .28f;
+                Disc(Light, cx, y - .27f * r, r * .137f);
+                // Never draw the hidden inclusion while the clamp is engaged.
+                if (s > 0 && !released) continue;
+                Box(Light, cx - .19f * r, y + .19f * r, .38f * r, .16f * r);
+            }
+            Clamp(x + r * (.04f + (released ? clampSlide : 0)), y + r * .04f, r);
+        }
+
+        void Clamp(float x, float y, float r)
+        {
+            Box(Ink, x, y, 1.27f * r, .68f * r);
+            Box(Steel, x + .035f * r, y + .035f * r, 1.235f * r, .61f * r, Shadow);
+            Box(Ice, x + .035f * r, y + .035f * r, 1.235f * r, .05f * r);
+            for (int i = 0; i < 4; ++i)
+            {
+                float u = x + r * (.12f + .12f * i);
+                Line(Navy, u, y + .55f * r, u + .16f * r, y + .16f * r, .055f * r);
+                Line(Ice, u + .04f * r, y + .55f * r, u + .2f * r, y + .16f * r, .018f * r);
+            }
+            Box(Gold, x + .84f * r, y, .09f * r, .68f * r, Brass);
+        }
+
+        void RubyDetail()
+        {
+            Box(Ink, 0, 0, 416, 294, Navy);
+            Disc(Ice, 201, 142, 211, 125, true);
+            Ring(Steel, 201, 142, 171, 2);
+            Ring(Brass, 201, 142, 176, 1);
+            MountedRuby(201, 146, 149, false);
         }
 
         void DisplayCase()
@@ -1052,127 +1015,228 @@ namespace PhantomThief
             Box(Ink, 0, 0, 416, 294, Navy);
             for (int x = 15; x < 416; x += 22) Box(Blue, x, 0, 2, 294);
             Box(Shadow, 0, 245, 416, 49, Ink);
-            Disc(Ice, 208, 118, 160, 70, true);
-            Case(unlocked);
-            if (unlocked && !rubyTaken)
-            {
-                // The moonlit plinth stays empty. The gem is now in the thief's glove.
-                Quad(Ink, 416, 203, 365, 174, 348, 208, 416, 266);
-                Quad(Light, 381, 183, 365, 173, 342, 209, 358, 221);
-                Quad(Blue, 322, 147, 370, 176, 345, 212, 304, 190, 255, Ink);
-                Quad(Navy, 309, 159, 332, 153, 307, 192, 273, 175);
-                Quad(Blue, 273, 175, 247, 151, 258, 150, 293, 168, 255, Navy);
-                Line(Ice, 247, 151, 258, 150, 1.5f);
-                Ruby(301, 136, 34);
-                Quad(Blue, 341, 162, 318, 145, 290, 159, 308, 174, 255, Navy);
-                Line(Steel, 291, 159, 319, 145, 2);
-            }
+            Disc(Ice, 151, 118, 160, 70, true);
+            Case(unlocked, rubyTaken);
+            if (unlocked) return;
+
+            // The common index is clipped to a folder beside the glass, not to a report.
+            Box(Ink, 274, 143, 124, 123);
+            Box(0xa84749, 272, 135, 72, 20);
+            Box(Light, 276, 141, 115, 112, Gold);
+            Box(0x9a3549, 271, 149, 123, 113, 0x581f38);
+            Box(Brass, 281, 149, 2, 113);
+            Box(Gold, 297, 165, 75, 60, Brass);
+            Box(Shadow, 300, 168, 69, 54);
+            Ring(Gold, 335, 191, 14, 1.6f);
+            Spark(335, 191, 10);
+            Box(Gold, 316, 212, 39, 2);
+            Box(Brass, 271, 237, 123, 9, Gold);
+            Disc(Ink, 334, 241, 9);
+            Disc(Gold, 334, 241, 6);
         }
 
-        void Case(bool lifted)
+        void Case(bool lifted, bool empty)
         {
-            Quad(Ice, 176, 0, 240, 0, 335, 196, 81, 196, 94, Ice, 13);
-            Box(Ink, 98, 199, 220, 67);
-            Box(Blue, 123, 206, 170, 51, Navy);
-            Box(Brass, 143, 212, 130, 34);
-            Box(Shadow, 145, 214, 126, 30);
-            Spark(208, 229, 12, Gold);
-            Quad(Steel, 116, 168, 300, 168, 325, 195, 91, 195, 255, Blue);
-            Box(Gold, 91, 195, 234, 10, Brass);
-            Disc(Ink, 208, 176, 62, 255, false, .2f);
-            Box(Brass, 146, 164, 124, 12);
-            Disc(Gold, 208, 164, 62, 255, false, .2f);
-            Disc(lifted ? Light : Shadow, 208, 164, 56, 255, false, .19f);
-            if (!lifted) Ruby(208, 122, 48);
-            // The raised cover retracts into the vault ceiling. Crop it here so
-            // the small case can't protrude through the surrounding steel frame.
-            int y = lifted ? 0 : 62, backTop = lifted ? 0 : 42, rim = lifted ? 62 : 194;
-            Box(0x9bdaff, 97, y, 222, rim - y, -1, 29);
-            Box(0x9bdaff, 97, y, 26, rim - y, -1, 37);
-            Box(0x9bdaff, 293, y, 26, rim - y, -1, 37);
-            Box(Ice, 97, rim - 2, 222, 2);
-            for (int i = 0; i < 2; i++)
-            {
-                int front = 97 + i * 222, back = 123 + i * 170;
-                if (!lifted) Line(Ice, front, y, back, backTop, 2);
-                Box(Ice, front - 1, y, 2, rim - y);
-                Box(Ice, back - 1, backTop, 2, rim - 26 - backTop, -1, 130);
-                Line(Ice, front, rim, back, rim - 26, 1);
-            }
-            Spark(318, rim - 46, 9);
-            if (lifted)
-            {
-                Tri(Ice, 110, 0, 129, 0, 110, 29, 62);
-                Quad(Ice, 249, 60, 289, 0, 299, 0, 259, 60, 52);
-                return;
-            }
-            Quad(Ice, 123, backTop, 293, backTop, 319, y, 97, y, 93);
-            Box(Ice, 97, y, 222, 2);
-            Box(Ice, 122, backTop, 172, 2);
-            Quad(Ice, 148, y, 176, y, 110, y + 99, 110, y + 57, 62);
-            Quad(Ice, 249, y + 130, 312, y + 35, 312, y + 50, 259, y + 130, 52);
-            Spark(98, y, 15);
-        }
-
-        void Skylight()
-        {
-            Sky(416, 294, 208, 115, 51);
+            Quad(Ice, 119, 0, 183, 0, 278, 222, 24, 222, 94, Ice, 13);
+            Box(Ink, 41, 221, 220, 48);
+            Box(Blue, 49, 225, 204, 39, Navy);
+            Box(Brass, 99, 231, 104, 27);
+            Box(Shadow, 101, 233, 100, 23);
+            Spark(151, 244, 10, Gold);
+            Quad(Steel, 59, 195, 243, 195, 263, 219, 39, 219, 255, Blue);
+            Box(Gold, 39, 219, 224, 7, Brass);
+            Disc(Ink, 151, 204, 73, 255, false, .21f);
+            Box(Brass, 85, 194, 132, 10);
+            Disc(Gold, 151, 194, 66, 255, false, .21f);
+            Disc(empty ? Light : Shadow, 151, 194, 61, 255, false, .2f);
+            if (!empty) MountedRuby(151, 134, 66, lifted);
+            int topEdge = lifted ? 0 : 52, rim = lifted ? 52 : 219;
+            Box(Ice, 42, topEdge, 218, rim - topEdge, -1, 19);
+            Box(Ice, 42, rim - 2, 218, 2);
             for (int s = -1; s <= 1; s += 2)
             {
-                float side = 208 + s * 208;
-                float near = 208 + s * 118;
-                Quad(Navy, side, 0, near, 0, side, 259, side, 294, 255, Ink);
-                Line(Steel, near, 0, side, 259, 12);
-                Line(Gold, near - 8 * s, 0, side, 282, 2);
-                if (!unlocked)
-                {
-                    Quad(Ice, 208, 0, near, 0, side, 259, 208, 259, 33);
-                    Line(Shadow, 208 + 53 * s, 0, 208 + 97 * s, 259, 7);
-                    Line(Ice, 208 + 56 * s, 0, 208 + 100 * s, 259, 1.5f);
-                }
+                int front = 151 + 109 * s, back = 151 + 88 * s;
+                Box(Ice, front - 1, topEdge, 2, rim - topEdge);
+                Line(Ice, front, rim, back, rim - 24, 1);
+                Quad(Ice, back, topEdge, front, topEdge, front, rim, back, rim - 24, 42);
             }
-            Box(Navy, 0, 0, 416, 28);
-            Box(Steel, 0, 28, 416, 5);
-            Box(Shadow, 0, 251, 416, 43, Ink);
-            Box(Steel, 0, 251, 416, 5);
-            // Two worn tracks on the sill left by the cargo sled.
-            for (int x = 60; x <= 172; x += 112)
+            if (lifted) return;
+            Quad(Ice, 63, 35, 239, 35, 260, 52, 42, 52, 93);
+            Box(Ice, 42, 52, 218, 2);
+            Box(Ice, 63, 35, 176, 2);
+            Quad(Ice, 89, 52, 113, 52, 49, 163, 49, 121, 62);
+            Spark(249, 53, 11);
+        }
+
+        void Appraisals()
+        {
+            Box(Ink, 0, 0, 416, 294, Navy);
+            Box(0x63233c, 21, 10, 374, 273, 0x36152c);
+            Box(Brass, 26, 15, 364, 263);
+            Box(0x83334a, 28, 17, 360, 259);
+            Box(Light, 43, 28, 330, 62, 0xe3c894);
+            for (int y = 44; y <= 72; y += 14)
             {
-                Quad(Blue, x, 251, x + 18, 251, x + 8, 294, x - 13, 294, 255, Navy);
-                Line(Ice, x, 251, x - 9, 282, 2, 160);
-                Line(Brass, x + 12, 251, x + 4, 287, 3);
-                Line(Steel, x + 5, 256, x - 4, 294, 1.5f);
+                Box(Brass, 61, y, 5, 5);
+                Box(0x854646, 72, y, 24, 4);
+            }
+            for (int x = 43; x <= 218; x += 175)
+            {
+                Box(Shadow, x + 2, 107, 155, 162);
+                Box(Light, x, 104, 155, 162, 0xe3c894);
+                Box(Brass, x + 12, 155, 131, 1);
+                Box(Brass, x + 53, 99, 49, 10, Gold);
+                Ring(Brass, x + 77, 202, 32, 1.5f);
+                Ring(Brass, x + 77, 202, 28, 1);
+                Quad(0x81445b, x + 77, 180, x + 96, 202, x + 77, 224, x + 58, 202);
+                Tri(0xc66268, x + 77, 180, x + 77, 224, x + 58, 202);
+                Box(Brass, x + 33, 245, 89, 2);
+                Box(Brass, x + 49, 251, 57, 1);
+            }
+        }
+
+        void SensorDetail()
+        {
+            Box(Shadow, 0, 0, 416, 294, Navy);
+            for (int x = 8; x < 416; x += 16) Box(Ice, x, 0, 1, 294, -1, 22);
+            for (int y = 3; y < 294; y += 16) Box(Ice, 0, y, 416, 1, -1, 22);
+            // Generic mounting diagram. The translucent sample has no inclusions.
+            Box(Blue, 27, 51, 189, 191, Shadow);
+            Box(Brass, 22, 233, 202, 15, Gold);
+            Box(Ice, 28, 51, 188, 3);
+            Box(Ice, 28, 52, 3, 181);
+            Box(Ice, 213, 52, 3, 181);
+            Quad(Steel, 68, 88, 157, 88, 199, 130, 47, 130);
+            Box(Steel, 47, 130, 152, 41);
+            Quad(Steel, 47, 171, 199, 171, 157, 207, 68, 207);
+            Box(Blue, 78, 103, 89, 89);
+            Clamp(128, 152, 67);
+            Line(Gold, 199, 160, 233, 104, 2);
+            Line(Gold, 233, 104, 251, 104, 2);
+            Box(0x72efe2, 128, 152, 41, 40, -1, 82);
+            for (int i = 0; i < 5; i++)
+            {
+                int offset = i * 8;
+                Box(0xaffff1, 128 + offset, 152, 5, 2);
+                Box(0xaffff1, 128 + offset, 191, 5, 2);
+                Box(0xaffff1, 128, 152 + offset, 2, 5);
+                Box(0xaffff1, 168, 152 + offset, 2, 5);
+            }
+            Line(0xaffff1, 169, 192, 199, 217, 2);
+            Line(0xaffff1, 199, 217, 266, 217, 2);
+        }
+
+        void CeilingHatch()
+        {
+            if (unlocked) Sky(416, 294, 205, 100, 50);
+            else Box(Ink, 0, 0, 416, 294, Blue);
+
+            // The storage ceiling frames a single roof access door seen from below.
+            Box(Navy, 0, 0, 416, 42, Shadow);
+            Box(Shadow, 0, 212, 416, 82, Ink);
+            Box(Blue, 0, 42, 65, 170, Shadow);
+            Box(Blue, 351, 42, 65, 170, Shadow);
+            for (int s = -1; s <= 1; s += 2)
+            {
+                Line(Ink, 208 + s * 145, 42, 208 + s * 208, 0, 7);
+                Line(Ink, 208 + s * 145, 209, 208 + s * 202, 294, 10);
+                Line(Steel, 208 + s * 154, 209, 208 + s * 210, 294, 2);
+                Box(Navy, 208 + s * 182 - 8, 0, 16, 211);
+                Box(Steel, 208 + s * 182 - 6, 0, 2, 211);
+                Box(Shadow, 208 + s * 182 - 12, 106, 24, 26);
+                Box(Brass, 208 + s * 182 - 10, 110, 20, 17, Gold);
+            }
+            Box(Steel, 63, 42, 290, 14, Navy);
+            Box(Steel, 63, 200, 290, 12, Shadow);
+            Box(Steel, 63, 42, 13, 170, Navy);
+            Box(Steel, 340, 42, 13, 170, Navy);
+            Box(Ice, 75, 53, 266, 3);
+            Box(Ice, 75, 198, 266, 3);
+            for (int x = 78; x < 345; x += 26)
+            {
+                Disc(Ink, x, 48, 2);
+                Disc(Ink, x, 206, 2);
             }
             if (!unlocked)
             {
-                Quad(Ice, 245, 32, 264, 32, 115, 251, 96, 251, 50);
-                Box(Navy, 56, 77, 304, 9); Box(Steel, 56, 77, 304, 2);
-                Box(Navy, 25, 158, 366, 11); Box(Steel, 25, 158, 366, 3);
-                Box(Shadow, 200, 33, 16, 218);
-                Box(Brass, 207, 33, 2, 218);
-                Padlock(208, 163);
+                Disc(Ice, 208, 135, 160, 159, true);
+                Box(Ice, 76, 56, 264, 142);
+                Box(0x476487, 80, 58, 258, 136, Navy);
+                Box(Shadow, 91, 67, 236, 115);
+                Box(Blue, 94, 70, 230, 109, Shadow);
+                for (int y = 80; y < 170; y += 16) Box(Navy, 104, y, 208, 6);
+                Quad(Ice, 77, 57, 80, 192, 10, 294, 0, 212, 122, Ice, 0);
+                Quad(Ice, 194, 194, 335, 194, 404, 294, 127, 294, 81, Ice, 0);
+                Spark(78, 118, 10);
             }
             else
             {
-                Quad(Light, 159, 86, 257, 86, 413, 294, 6, 294, 68, Light, 0);
-                for (int s = -1; s <= 1; s += 2)
-                {
-                    float hinge = 208 + s * 127;
-                    Quad(Ice, hinge, 33, hinge + s * 54, 0, 208 + s * 208, 180, 208 + s * 203, 251, 65);
-                    Line(Ice, hinge + s * 54, 0, 208 + s * 208, 180, 4);
-                }
-                Spark(85, 199, 12); Spark(274, 173, 8); Spark(194, 215, 6);
-                Line(Ink, 157, 0, 180, 294, 6);
-                Line(Gold, 159, 0, 182, 294, 1);
-                Climb();
+                Quad(Light, 169, 83, 245, 83, 400, 294, 8, 294, 88, Light, 0);
+                Quad(Navy, 77, 57, 108, 35, 108, 168, 77, 199);
+                Line(Ice, 107, 35, 107, 168, 3);
+                Line(Gold, 88, 57, 88, 181, 1.6f);
+                Spark(123, 82, 6);
+                Spark(305, 115, 10);
+                Spark(280, 152, 5);
             }
-            CargoHoist();
-            if (!unlocked) MotorPlate();
+            for (int y = 77; y < 199; y += 84)
+            {
+                Box(Ink, 56, y, 36, 23);
+                Box(Ice, 57, y, 34, 18, Steel);
+                Box(Shadow, 67, y, 3, 18);
+                Box(Shadow, 78, y, 3, 18);
+            }
+            Ladder();
+            Box(Ink, 260, 134, 78, 61);
+            Box(Steel, 263, 137, 72, 55, Blue);
+            Box(Shadow, 267, 141, 64, 47);
+            Box(Gold, 273, 167, 52, 16, Brass);
+            Box(Shadow, 277, 171, 30, 2);
+            Box(Shadow, 277, 176, 44, 2);
+            StatusLight(299, 153, 7);
+            if (unlocked) Climb();
+        }
+
+        void Ladder()
+        {
+            // The lower section folds against the upper section until the door opens.
+            int count = unlocked ? 9 : 5;
+            for (int i = 0; i < count; ++i)
+            {
+                int y = 68 + i * 30, x = 164 - i * 4;
+                Box(Shadow, x, y, 242 - x + i * 2, 9);
+                Box(Steel, x, y, 242 - x + i * 2, 6);
+                Box(Ice, x, y, 242 - x + i * 2, 2);
+            }
+            for (int s = -1; s <= 1; s += 2)
+            {
+                int x = 203 + 39 * s, dx = s < 0 ? -16 : 8;
+                Line(Ink, x, 59, x + dx, 202, 16);
+                Line(Steel, x, 59, x + dx, 202, 11);
+                Line(Ice, x - 3, 59, x + dx - 3, 202, 2);
+                int end = unlocked ? 304 : 77;
+                int foot = unlocked ? x + 2 * dx : x + 13 * s;
+                Line(Ink, x + dx, 194, foot, end, 13);
+                Line(Brass, x + dx, 194, foot, end, 8);
+                Line(Gold, x + dx + 2, 194, foot + 2, end, 2);
+                Disc(Ink, x + dx, 194, 10);
+                Disc(Gold, x + dx, 194, 7);
+                Disc(Navy, x + dx, 194, 3);
+            }
+        }
+
+        void StatusLight(float x, float y, float r)
+        {
+            int glow = unlocked ? 0x55ffba : 0xff3f46;
+            Disc(Ink, x, y, r + 4);
+            Disc(glow, x, y, r * 3.5f, 169, true);
+            Disc(glow, x, y, r);
+            Disc(Light, x - r * .25f, y - r * .32f, r * .31f, 194);
         }
 
         void Climb()
         {
-            // A high grip and a boot braced against the rope, silhouetted by the moon.
+            // One foot braced on a rung, one hand gripping the ladder above the hat.
             Quad(Ink, 184, 158, 204, 166, 180, 191, 164, 185);
             Quad(Ink, 164, 181, 180, 186, 184, 212, 173, 214);
             Quad(Ink, 173, 207, 184, 207, 188, 217, 159, 218);
@@ -1204,125 +1268,12 @@ namespace PhantomThief
             Quad(0xe33955, 158, 127, 203, 119, 210, 125, 160, 135);
             Spark(201, 123, 5, Gold);
 
-            Quad(Ink, 208, 126, 219, 123, 243, 140, 237, 151);
-            Quad(Ink, 234, 143, 259, 117, 267, 125, 239, 151);
-            Quad(Ink, 257, 120, 260, 107, 279, 116, 265, 127);
-            Line(Ice, 237, 140, 254, 122, 1.6f);
-            Line(Gold, 253, 123, 262, 131, 3);
-            Ruby(275, 104, 17);
-        }
-
-        void CargoHoist()
-        {
-            Box(0x0b162a, 0, 12, 416, 21);
-            Box(0x88a4bf, 0, 14, 416, 2);
-            Box(0x88a4bf, 0, 30, 416, 2);
-            Box(Blue, 0, 19, 416, 6);
-            for (int x = 12; x < 416; x += 24) Disc(0x7992ac, x, 22, 2);
-
-            // Slide the trolley clear of the opening when the skylight releases.
-            Place(unlocked ? -24 : 0);
-            Box(Ink, 47, 16, 116, 33);
-            Box(Brass, 52, 19, 106, 25, 0xdfb06a);
-            Box(0xffdf93, 52, 18, 106, 4);
-            for (int x = 54; x <= 150; x += 16)
-                Quad(Navy, x, 42, x + 7, 26, x + 14, 26, x + 7, 42);
-            Box(Ink, 75, 45, 60, 12);
-            Box(Steel, 76, 46, 58, 6);
-            for (int side = -1; side <= 1; side += 2)
-            {
-                Line(Ink, 105 + 22 * side, 50, 105 + 12 * side, 120, 6);
-                Line(Ice, 105 + 22 * side, 50, 105 + 12 * side, 120, 2);
-            }
-            Box(Ink, 66, 54, 80, 20);
-            Motor(84, 64, 21, Gold);
-            Motor(128, 64, 17, Ice);
-            Hook(Ink, 12);
-            Hook(Gold, 7);
-            Tri(Light, 91, 184, 92, 169, 98, 181);
-            Box(Shadow, 81, 108, 48, 25);
-            Quad(Shadow, 81, 133, 129, 133, 116, 152, 94, 152);
-            Box(Gold, 85, 112, 40, 19, 0xdfb06a);
-            Quad(0xdfb06a, 85, 131, 125, 131, 114, 148, 96, 148, 255, Brass);
-            Disc(Shadow, 105, 127, 13);
-            Disc(Steel, 105, 127, 8);
-            Disc(Ice, 105, 127, 3);
-            Place();
-        }
-
-        void Hook(int color, float weight)
-        {
-            Line(color, 105, 143, 105, 154, weight);
-            Line(color, 105, 154, 107, 160, weight);
-            Disc(color, 105, 154, weight / 2);
-            Disc(color, 107, 160, weight / 2);
-            float x = 107, y = 160;
-            for (int degrees = -60; degrees <= 200; degrees += 10)
-            {
-                float angle = degrees * Mathf.Deg2Rad;
-                float u = 106 + 15 * Mathf.Cos(angle), v = 180 + 15 * Mathf.Sin(angle);
-                Line(color, x, y, u, v, weight);
-                Disc(color, u, v, weight / 2);
-                x = u;
-                y = v;
-            }
-        }
-
-        void Motor(float x, float y, float radius, int trim)
-        {
-            Disc(Ink, x, y, radius);
-            Ring(trim, x, y, radius * .9f, radius * .1f);
-            Disc(Blue, x, y, radius * .68f);
-            for (int i = 0; i < 8; i++)
-            {
-                float angle = Mathf.PI * i / 4;
-                float u = radius * Mathf.Sin(angle), v = radius * Mathf.Cos(angle);
-                Line(trim, x + .38f * u, y + .38f * v, x + .63f * u, y + .63f * v, radius * .11f);
-            }
-            Disc(trim, x, y, radius * .25f);
-            Disc(Ink, x, y, radius * .12f);
-        }
-
-        void MotorPlate()
-        {
-            // Keep the outer silhouette aligned to the full inspection area.
-            Box(Shadow, 343, 111, 24, 183);
-            Box(Steel, 344, 111, 3, 183);
-            Box(Ink, 239, 146, 157, 125);
-            Box(Gold, 243, 150, 149, 117, Brass);
-            Box(0x162842, 246, 153, 143, 111);
-            Box(Brass, 256, 185, 123, 1);
-            for (int i = 0; i < 2; i++)
-            {
-                int y = 207 + 33 * i;
-                Box(Ice, 259, y - 5, 59, 4);
-                Box(Steel, 259, y + 4, 39, 2);
-                Motor(338, y, 13, Gold);
-                if (i == 1) Motor(366, y, 11, Ice);
-                else Ring(Blue, 366, y, 10, 2);
-            }
-        }
-
-        void MotorPlateDetail()
-        {
-            Box(0x091627, 0, 0, 416, 294);
-            Box(0xd2a66a, 7, 7, 402, 280);
-            Box(0x122540, 10, 10, 396, 274);
-            Box(0x927550, 17, 17, 382, 260);
-            Box(0x122540, 18, 18, 380, 258);
-            for (int x = 24; x <= 392; x += 368)
-            {
-                Disc(0xeed097, x, 24, 3);
-                Disc(0xeed097, x, 270, 3);
-            }
-            Line(Brass, 47, 69, 369, 69, 1.5f);
-            Line(Blue, 40, 179, 376, 179, 1);
-            Line(Blue, 232, 86, 232, 251, 1);
-            Motor(273, 139, 28, Gold);
-            Ring(Blue, 348, 139, 22, 2);
-            Line(Steel, 339, 139, 357, 139, 2);
-            Motor(273, 221, 28, Gold);
-            Motor(348, 221, 24, Ice);
+            Quad(Ink, 208, 126, 219, 123, 246, 141, 236, 155);
+            Quad(Ink, 241, 141, 234, 152, 202, 143, 206, 134);
+            Line(Ice, 214, 124, 245, 142, 1.6f);
+            Line(Gold, 218, 136, 214, 146, 3);
+            Ruby(205, 136, 11);
+            Quad(Ink, 191, 137, 215, 140, 210, 146, 196, 144);
         }
 
         void TopHat()
