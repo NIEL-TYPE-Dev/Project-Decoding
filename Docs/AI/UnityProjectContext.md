@@ -1,4 +1,4 @@
-# Project Decoding v1.0.0 개발 및 검증 기록
+# Project Decoding v1.0.1 개발 및 검증 기록
 
 2026-12-21 · [Notion 기획서 v0.14](https://app.notion.com/p/43da373d62b381c7a553da12b922ac2e) · Windows x64
 
@@ -8,7 +8,7 @@ Unity 6000.7.1f1 LTS에서 이 저장소의 루트를 엽니다. Project 창에�
 
 - 기존 전용 씬과 카메라, Museum 오브젝트를 유지했습니다. 데이터 에셋의 GUID를 유지해 `MuseumGame.stageData`가 [Stages-v0.13.json](../../Assets/PhantomThief/Data/Stages-v0.13.json)을 참조합니다. 기획서 05절에 따라 v0.13의 다섯 잠금과 정답을 유지하고, 훈련과 수첩이 같은 `guide.example`과 `guide.result`를 사용합니다. 이전 버전의 `guide.trigger`는 사용하지 않습니다.
 - 에디터 리비전은 `d6f3d73be958`입니다. Built-in Render Pipeline 2D, uGUI 2.7.0, Input System 6.7.0과 Windows x64 Mono를 사용합니다. 한글은 시스템 글꼴에 의존합니다.
-- 게임 버전은 1.0.0입니다. Unity의 `PlayerSettings.bundleVersion`에서 빌드 경로를 정하고, 예고장 오른쪽 아래에 `Application.version`을 표시합니다. `Builds/v1.0.0/Test/`는 개발 빌드, `Builds/v1.0.0/Windows/`는 배포 빌드입니다. 배포용 ZIP은 `Builds/PhantomThief-v1.0.0-Windows-x64.zip`입니다. 빌드와 ZIP은 Git에서 제외합니다.
+- 게임 버전은 1.0.1입니다. Unity의 `PlayerSettings.bundleVersion`에서 빌드 경로를 정하고, 예고장 오른쪽 아래에 `Application.version`을 표시합니다. `Builds/v1.0.1/Test/`는 개발 빌드, `Builds/v1.0.1/Windows/`는 배포 빌드입니다. 배포용 ZIP은 `Builds/PhantomThief-v1.0.1-Windows-x64.zip`입니다. 빌드와 ZIP은 Git에서 제외합니다.
 
 ## 구현 내역
 
@@ -22,7 +22,7 @@ Unity 6000.7.1f1 LTS에서 이 저장소의 루트를 엽니다. Project 창에�
 | `Scripts/MuseumGame.cs`, `Scripts/UI/PuzzleView.cs`, `StoryView.cs` | 도입, 훈련, 조사, 해독, 결과, 엔딩 패널을 전환합니다. 훈련에서는 숫자와 Backspace, Enter를 받습니다. 본편에서는 해독할 때만 숫자, 방향키와 Backspace가 작동합니다. 마지막 잠금이 열리면 2.4초 후 엔딩을 표시합니다. |
 | `Scripts/UI/MuseumOverlay.cs`, `Notebook.cs`, `FieldGuide.cs`, `MuseumUI.cs` | 개별 자료 열람, 수첩 두 탭, 수첩에서 직접 여는 매뉴얼, 이전 장소 목록과 배경 입력 차단을 구현했습니다. |
 | `Scripts/UI/ExplorationView.cs`, `ExploreRegion.cs` | 416×294 그림과 클릭 영역을 같은 비율로 확대합니다. 지침서·장부·밀랍에는 다각형을 적용했습니다. 클릭 또는 Tab·Enter로 한 물건만 열고 Esc로 상세 → 탐색 → 조사 순으로 닫습니다. |
-| `Scripts/UI/RecordCard.cs`, `MarkGrid.cs` | 조사할 때 기록 선택과 의심 표시를 구분합니다. 해독할 때는 현재 자리의 표식만 표시합니다. 숫자별로 빗금을 그을 수 있으며 현재 자리만 지울 수 있습니다. 계산 결과는 자동으로 표시하지 않습니다. |
+| `Scripts/UI/RecordCard.cs`, `MarkGrid.cs` | 조사할 때 기록 선택과 소거 표시를 구분합니다. 해독할 때는 현재 자리의 표식만 표시합니다. 숫자별로 빗금을 그을 수 있으며 현재 자리만 지울 수 있습니다. 계산 결과는 자동으로 표시하지 않습니다. |
 | `Scripts/Art/DeviceArt.cs` | 연습 자물쇠의 잠김과 열림, 당직 창구, 보안 데스크, 밀랍과 천창을 그립니다. 루비 획득 후 다시 보는 금고와 케이스는 비어 있습니다. |
 | `Editor/ModelTests.cs`, `Editor/MuseumBuild.cs`, `Scripts/Testing/Playthrough.cs` | 데이터와 진행 규칙, 씬의 데이터 연결, Play 모드 및 Windows 자동 진행을 검사합니다. |
 
@@ -50,15 +50,17 @@ Unity 6000.7.1f1 LTS에서 이 저장소의 루트를 엽니다. Project 창에�
 
 ## 검증 결과
 
+v1.0.1에서는 기록 대조 화면의 안내를 **빗금으로 소거 표시**로 바꿨습니다. 소거 표시는 메모로만 쓰이며 카드 선택과 제출 판정에 영향을 주지 않습니다. Windows 개발 빌드 두 해상도에서 표시와 진행을 확인했습니다.
+
 | 검사 | 확인한 동작 | 결과 |
 | --- | --- | --- |
 | 데이터 | 40개 조합 모두 네 자리로 읽히고 단서에 맞는 조합은 단계별로 하나입니다. 조사 자료 6건의 열람 경로 64개와 천창 카드 선택 순서 6가지를 검사했습니다. | 통과 |
 | Unity 컴파일 및 빌드 | 등록 씬, 카메라, 데이터 참조와 컴파일을 확인했습니다. 개발용·배포용 Windows 빌드 보고서 모두 오류 0건, 경고 0건입니다. | 통과 |
 | 도입부터 엔딩 | 에디터 Play 모드와 두 해상도의 개발 빌드에서 네 경로로 각각 정문부터 천창까지 진행했습니다. 훈련에서 빗금을 긋고 성공, 빗금 없이 성공, 오답 네 번 후 건너뛰기, 예고장에서 바로 잠입을 모두 확인했습니다. | 통과 |
 | 재방문 | 케이스에서 두 자리 입력 후 보물방 입구와 정문에서 누락된 자료를 읽었습니다. 세 번째 자리로 복귀한 뒤 입력값, 빗금, 오답 메시지와 남은 기회를 확인했습니다. | 통과 |
-| 재도전 | 정문, 케이스와 천창에서 실패 후 재시도했습니다. 기회 3회, 자료·매뉴얼 이력과 의심 표시 유지, 루비 상태를 검사했습니다. | 통과 |
+| 재도전 | 정문, 케이스와 천창에서 실패 후 재시도했습니다. 기회 3회, 자료·매뉴얼 이력과 소거 표시 유지, 루비 상태를 검사했습니다. | 통과 |
 | 새 게임 | 엔딩에서 초기화한 뒤 매뉴얼을 먼저 읽고 빈 조사 수첩으로 재방문 없이 다시 탈출했습니다. | 통과 |
-| 배포본 | 개발·배포 빌드에서 버전 1.0.0을 확인했습니다. 테스트 코드를 제외한 배포본 ZIP의 169개 파일을 원본과 SHA-256 해시로 대조했습니다. | 통과 |
+| 배포본 | 개발·배포 빌드에서 버전 1.0.1을 확인했습니다. 테스트 코드를 제외한 배포본 ZIP의 169개 파일을 원본과 SHA-256 해시로 대조했습니다. | 통과 |
 
 ### 기획서 06의 플레이 체크리스트
 
@@ -95,11 +97,11 @@ foreach ($mode in 'Development','Windows') {
 }
 foreach ($height in 720,1080) {
     $width = [int]($height * 16 / 9)
-    $out = Join-Path $PWD.Path "Logs\v100win$height"
+    $out = Join-Path $PWD.Path "Logs\v101win$height"
     New-Item -ItemType Directory -Force -Path $out | Out-Null
-    & '.\Builds\v1.0.0\Test\PhantomThief.exe' -screen-width $width -screen-height $height -screen-fullscreen 0 -museumTest -museumOutput $out -logFile "$out\run.log" | Out-Null
+    & '.\Builds\v1.0.1\Test\PhantomThief.exe' -screen-width $width -screen-height $height -screen-fullscreen 0 -museumTest -museumOutput $out -logFile "$out\run.log" | Out-Null
     if ($LASTEXITCODE -ne 0) { throw "Playthrough failed at $height" }
 }
 ```
 
-`MUSEUM_PLAYTEST`는 개발용 플레이어에만 지정합니다. 로컬 검증 로그는 `Logs/v100win720Build.log`, `Logs/v100release.log`, `Logs/v100win720/run.log`, `Logs/v100win1080/run.log`에 있습니다.
+`MUSEUM_PLAYTEST`는 개발용 플레이어에만 지정합니다. 로컬 검증 로그는 `Logs/v101win720Build.log`, `Logs/v101release.log`, `Logs/v101win720/run.log`, `Logs/v101win1080/run.log`에 있습니다.

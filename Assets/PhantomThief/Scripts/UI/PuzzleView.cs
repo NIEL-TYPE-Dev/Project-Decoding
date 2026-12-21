@@ -74,7 +74,7 @@ namespace PhantomThief
             records = Rect(field, "Records", 0, 0, 1280, 720).gameObject;
             var grid = records.transform;
             ui.Label(grid, "기록 대조", 646, 98, 183, 38, 23, Gold, MiddleLeft, true);
-            ui.Label(grid, "한 사람당 한 장 선택   ·   빗금으로 의심 표시", 827, 99, 405, 39, 16, Muted, MiddleRight);
+            ui.Label(grid, "한 사람당 한 장 선택   ·   빗금으로 소거 표시", 827, 99, 405, 39, 16, Muted, MiddleRight);
             for (int row = 0; row < 3; row++)
             {
                 float y = 142 + row * 146;
