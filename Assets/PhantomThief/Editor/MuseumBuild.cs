@@ -15,7 +15,7 @@ namespace PhantomThief
         public static void Development() => Build(true);
         public static void Windows() => Build(false);
 
-        // Batch entry point without -quit. The test driver exits after the second run.
+        // Batch entry point without -quit. The test driver exits after all four routes.
         public static void PlayMode()
         {
             if (!Application.isBatchMode || Array.IndexOf(Environment.GetCommandLineArgs(), "-museumTest") < 0)
@@ -40,7 +40,7 @@ namespace PhantomThief
         private static void Build(bool development)
         {
             OpenMuseum();
-            string folder = development ? "Builds/v0.13/Test" : "Builds/v0.13/Windows";
+            string folder = development ? "Builds/v0.14/Test" : "Builds/v0.14/Windows";
             Directory.CreateDirectory(folder);
             var report = BuildPipeline.BuildPlayer(new BuildPlayerOptions
             {

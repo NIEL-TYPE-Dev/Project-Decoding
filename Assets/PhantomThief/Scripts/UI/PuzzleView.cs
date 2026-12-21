@@ -87,10 +87,9 @@ namespace PhantomThief
             }
             decode = ui.ActionButton(grid, "Decode", game.Book.screenFlow.startLabel, 948, 606, 284, 68, () =>
             {
-                bool show = game.StartDecode();
+                if (!game.StartDecode()) return;
                 Refresh();
-                if (show) overlay.Manual(true);
-                else turn();
+                turn();
             }, out _);
             explore = ui.Secondary(field, "Explore", game.Book.exploration.button, 48, 606, 192, 68, overlay.Explore, 22);
             ((Plate)explore.targetGraphic).Style(Hex(0x21364e), 11, Hex(0xb69f70), 1.5f, .16f);

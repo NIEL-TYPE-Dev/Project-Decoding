@@ -14,6 +14,7 @@ namespace PhantomThief
         public GameSession Session { get; private set; }
         private MuseumUI ui;
         private PuzzleView puzzle;
+        private TrainingView training;
         private StoryView intro, ending;
         private Keyboard keyboard;
         private InputActionMap navigation;
@@ -42,7 +43,8 @@ namespace PhantomThief
             root.anchorMin = root.anchorMax = new Vector2(.5f, .5f);
             root.anchoredPosition = Vector2.zero;
             page = root.gameObject.AddComponent<CanvasGroup>();
-            intro = new StoryView(ui, root, false, () => { Session.StartGame(); ShowPage(); });
+            intro = new StoryView(ui, root, false, StartTraining, StartMission);
+            training = new TrainingView(ui, root, Session, StartMission, chimes);
             ending = new StoryView(ui, root, true, () => { Session.Restart(); ShowPage(); });
             puzzle = new PuzzleView(ui, root, Session, Select, Submit,
                 () => { Session.Next(); ShowPage(); }, () => { Session.Retry(); ShowPage(); },
@@ -54,7 +56,12 @@ namespace PhantomThief
                 puzzle.CycleObject(keyboard != null && keyboard.shiftKey.isPressed);
             var inspect = navigation.AddAction("Inspect", InputActionType.Button, "<Keyboard>/enter");
             inspect.AddBinding("<Keyboard>/numpadEnter");
-            inspect.performed += _ => puzzle.ActivateObject();
+            inspect.performed += _ =>
+            {
+                if (Session.Phase == GamePhase.Intro) StartTraining();
+                else if (Session.Phase == GamePhase.Training) training.Confirm();
+                else puzzle.ActivateObject();
+            };
             navigation.AddAction("Close", InputActionType.Button, "<Keyboard>/escape").performed += _ =>
             {
                 if (puzzle.Reading) puzzle.CloseSheet();
@@ -97,12 +104,31 @@ namespace PhantomThief
 
         private void Key(char character)
         {
+            if (Session.Phase == GamePhase.Training)
+            {
+                training.Type(character);
+                return;
+            }
             if (!Session.Decoding || puzzle.Reading) return;
             if (character == '\b') Session.Backspace();
             else if (character >= '0' && character <= '9') Session.Type(character);
             else return;
             puzzle.ShowInput();
             chimes.Key();
+        }
+
+        private void StartTraining()
+        {
+            if (Session.Phase != GamePhase.Intro) return;
+            Session.StartTraining();
+            ShowPage();
+        }
+
+        private void StartMission()
+        {
+            if (Session.Phase != GamePhase.Intro && Session.Phase != GamePhase.Training) return;
+            Session.StartGame();
+            ShowPage();
         }
 
         private void Select(int row, int column)
@@ -135,10 +161,13 @@ namespace PhantomThief
         private void ShowPage(bool animate = true)
         {
             bool start = Session.Phase == GamePhase.Intro;
+            bool practice = Session.Phase == GamePhase.Training;
             bool end = Session.Phase == GamePhase.Ending;
             intro.Root.SetActive(start);
+            training.Root.SetActive(practice);
+            if (practice) training.Begin();
             ending.Root.SetActive(end);
-            puzzle.Root.SetActive(!start && !end);
+            puzzle.Root.SetActive(!start && !practice && !end);
             if (puzzle.Root.activeSelf) puzzle.Refresh();
             if (!animate) return;
             if (end) chimes.Escape();

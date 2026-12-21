@@ -3,7 +3,7 @@ using System.Collections.Generic;
 
 namespace PhantomThief
 {
-    public enum GamePhase { Intro, Playing, Unlocked, Failed, Ending }
+    public enum GamePhase { Intro, Training, Playing, Unlocked, Failed, Ending }
 
     public sealed class GameSession
     {
@@ -15,6 +15,7 @@ namespace PhantomThief
         private int stageIndex;
 
         public StageBook Book { get; }
+        public TrainingSession Training { get; } = new TrainingSession();
         public Stage Current => Book.stages[stageIndex];
         public Stage Viewed { get; private set; }
         public bool IsAway => Viewed != Current;
@@ -46,10 +47,18 @@ namespace PhantomThief
         public bool IsMarked(int row, int digit, int column) => marked[row, digit, column];
         public string Digit(int index) => digits[index];
 
+        public void StartTraining()
+        {
+            if (Phase != GamePhase.Intro) return;
+            Training.Begin(Book.guide);
+            Phase = GamePhase.Training;
+        }
+
         public void StartGame()
         {
-            if (Phase == GamePhase.Intro)
-                Phase = GamePhase.Playing;
+            if (Phase != GamePhase.Intro && Phase != GamePhase.Training) return;
+            Training.Clear();
+            Phase = GamePhase.Playing;
         }
 
         // Earlier locations expose their objects only. The active lock owns all progress.
@@ -94,13 +103,11 @@ namespace PhantomThief
                 ManualRead = true;
         }
 
-        // The return value tells the view whether to show the one-time guide.
+        // The manual is opened explicitly from the notebook, even on the first lock.
         public bool StartDecode()
         {
             if (!CanDecode) return false;
             Decoding = true;
-            if (ManualRead || Current.id != Book.guide.firstStage) return false;
-            ReadManual();
             return true;
         }
 

@@ -50,6 +50,7 @@ namespace PhantomThief
                 case 8: BoothDetail(); break;
                 case 9: SealDetail(); break;
                 case 10: ProcedureDetail(); break;
+                case 11: PracticeLock(); break;
             }
             mesh = null;
         }
@@ -206,6 +207,115 @@ namespace PhantomThief
             Place();
             if (ending) Escape();
             else Lookout();
+        }
+
+        void PracticeLock()
+        {
+            Sky(416, 212, 87, 52, 30);
+            Tri(Ice, 0, 61, 129, 69, 0, 68, 67);
+            Tri(Ice, 307, 67, 416, 57, 416, 66, 65);
+            Line(Ice, 347, 49, 393, 19, 1, 148);
+            Spark(347, 49, 6);
+            City(416, 216, Blue, 18, 88, 3);
+            City(416, 223, Navy, 26, 78, 4);
+            Place(-14, 72, .5f);
+            Facade(false, true);
+            Place();
+            Box(Shadow, 0, 203, 416, 19);
+            // A scarf draped over the edge of the opposite roof.
+            Box(Steel, 0, 208, 416, 65, Navy);
+            Box(Ice, 0, 208, 416, 2);
+            Box(Shadow, 0, 271, 416, 23, Ink);
+            Box(Steel, 0, 271, 416, 3);
+            Line(Blue, 350, 210, 383, 272, 2);
+            Box(Ink, 382, 274, 2, 20);
+            Quad(0x831c3c, 0, 202, 164, 215, 100, 238, 0, 229, 255, 0xc22d46);
+            Tri(0xe34855, 0, 204, 117, 214, 0, 217);
+            Quad(0x751a39, 0, 215, 84, 228, 49, 248, 0, 254);
+            Quad(0x9a2242, 62, 225, 139, 220, 98, 272, 18, 272, 255, 0xd1354a);
+            Tri(0x791435, 94, 230, 65, 272, 29, 272);
+            Quad(0xba2848, 18, 272, 98, 272, 93, 294, 12, 294, 255, 0x661838);
+            Tri(0x751a39, 29, 272, 65, 272, 61, 294);
+            Line(Gold, 32, 271, 72, 229, 1.5f);
+            Line(Brass, 32, 271, 26, 294, 1.5f);
+
+            // A folded calling card and the shadow of the lock on top.
+            Quad(Shadow, 112, 223, 301, 213, 378, 251, 156, 270);
+            Quad(Light, 114, 220, 301, 210, 378, 248, 156, 267, 255, 0xe2bc85);
+            Line(Brass, 153, 260, 364, 243, 1);
+            Line(Brass, 364, 243, 305, 215, 1);
+            Disc(Ink, 229, 244, 116, 160, true, .18f);
+            Disc(Shadow, 239, 244, 86, 170, false, .09f);
+
+            // The left post stays anchored when the right tip springs loose.
+            float arch = unlocked ? 60 : 94;
+            float tip = unlocked ? 98 : 146;
+            Shackle(arch, tip, 42, 23, Ink);
+            Shackle(arch, tip - 3, 42, 17, Steel);
+            Shackle(arch, tip - 5, 45, 9, Ice);
+            Shackle(arch, tip - 6, 47, 3, Light);
+            if (unlocked)
+            {
+                Disc(0x6affce, 284, 118, 63, 197, true);
+                Spark(285, 117, 14);
+                Spark(304, 104, 6, 0xb0ffdd);
+                Spark(262, 111, 5);
+            }
+
+            // Bevelled brass case with a dark enamel escutcheon.
+            LockFace(0, Ink, Ink);
+            LockFace(4, Gold, 0x794637);
+            LockFace(8, Light, Brass);
+            LockFace(11, 0xffdc8e, 0xc28449);
+            LockFace(16, 0xa36c3b, 0x80443a);
+            LockFace(18, 0xffedb5, 0xe2a75e);
+            for (int s = -1; s <= 1; s += 2)
+            {
+                float x = 242 + s * 52;
+                for (int y = 160; y <= 220; y += 60)
+                {
+                    Disc(0x80443a, x, y, 4.5f);
+                    Disc(Brass, x, y - 1, 3.5f);
+                    Line(Light, x - 2, y, x + 2, y - 2, 1.5f);
+                }
+                for (int j = -1; j <= 1; j++)
+                    Line(Brass, x - 16 * s, 190 + 5 * j, x + (4 - 6 * Mathf.Abs(j)) * s, 190 + 8 * j, 2);
+            }
+            Disc(Light, 242, 192, 39);
+            Disc(0x744135, 242, 190, 39);
+            Disc(Gold, 242, 190, 36);
+            Disc(Ink, 242, 190, 33);
+            int accent = unlocked ? 0x9bffce : Light;
+            Ring(unlocked ? accent : Brass, 242, 190, 29, 1.5f);
+            Disc(unlocked ? 0x57ffbf : Gold, 242, 190, 31, (byte)(unlocked ? 156 : 49), true);
+            Disc(accent, 242, 183, 10);
+            Quad(accent, 238, 189, 246, 189, 250, 207, 234, 207);
+            Spark(181, 143, 11);
+        }
+
+        void Shackle(float y, float tip, float radius, float width, int color)
+        {
+            float x = 242 - radius, v = y;
+            Line(color, x, y, x, 146, width);
+            for (int i = 1; i <= 32; i++)
+            {
+                float a = Mathf.PI * i / 32;
+                float u = 242 - radius * Mathf.Cos(a), w = y - radius * Mathf.Sin(a);
+                Line(color, x, v, u, w, width);
+                Disc(color, u, w, width / 2);
+                x = u;
+                v = w;
+            }
+            Line(color, x, y, x, tip, width);
+        }
+
+        void LockFace(float inset, int topColor, int baseColor)
+        {
+            float l = 162 + inset, r = 322 - inset, t = 134 + inset, b = 246 - inset;
+            float cut = 17 - inset * .5f;
+            Quad(topColor, l + cut, t, r - cut, t, r, t + cut, l, t + cut);
+            Box(topColor, l, t + cut, r - l, b - t - cut * 2, baseColor);
+            Quad(baseColor, l, b - cut, r, b - cut, r - cut, b, l + cut, b);
         }
 
         void Entrance(bool treasury)

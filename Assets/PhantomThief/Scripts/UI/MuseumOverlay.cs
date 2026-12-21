@@ -32,7 +32,7 @@ namespace PhantomThief
             shade.name = "Overlay";
             var root = cover.transform;
             guide = new FieldGuide(ui, root, game.Book, Close);
-            notebook = new Notebook(ui, root, game, Close, () => Manual(false), turn);
+            notebook = new Notebook(ui, root, game, Close, Manual, turn);
 
             exploration = new ExplorationView(ui, root, game.Book, Close, Inspect);
 
@@ -115,11 +115,10 @@ namespace PhantomThief
             Show(travel);
         }
 
-        public void Manual(bool automatic)
+        private void Manual()
         {
-            if (!automatic) game.ReadManual();
-            guide.Show(automatic);
-            Show(guide.Root, automatic ? null : notebook.Root);
+            game.ReadManual();
+            Show(guide.Root, notebook.Root);
         }
 
         public void Close() => Show(parent);

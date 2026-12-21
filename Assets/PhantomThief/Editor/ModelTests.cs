@@ -14,13 +14,90 @@ namespace PhantomThief
             var asset = AssetDatabase.LoadAssetAtPath<TextAsset>("Assets/PhantomThief/Data/Stages-v0.13.json");
             Require(asset != null, "Missing v0.13 stage data");
             var book = StageBook.Parse(asset.text);
+            CheckTraining(book);
             CheckRecords(book);
             CheckExploration(book);
             CheckNoteRoutes(book);
             CheckEmptyNotebook(book);
             CheckGuideAndEditing(new GameSession(book));
             CheckProgression(new GameSession(book));
-            Debug.Log("Phantom Thief model passed: 40 combinations, 64 inspection paths, 8 exploration targets, 5 locks, travel, guide, input, retries, ending and restart.");
+            Debug.Log("Phantom Thief model passed: optional training, 40 combinations, 64 inspection paths, 8 exploration targets, 5 locks, travel, guide, input, retries, ending and restart.");
+        }
+
+        private static void CheckTraining(StageBook book)
+        {
+            string[] rows = { "1101", "1010", "0001" };
+            for (int row = 0; row < 3; row++)
+            for (int col = 0; col < 4; col++)
+                Require(book.guide.HasMark(row, col) == (rows[row][col] == '1'), "Practice mark order");
+
+            foreach (string route in new[] { "direct", "skip", "marked", "unmarked" })
+            {
+                var game = new GameSession(book);
+                var practice = game.Training;
+                if (route != "direct")
+                {
+                    game.StartTraining();
+                    game.Toggle(0, 1);
+                    game.ToggleCross(1, 0);
+                    game.Inspect("shift");
+                    game.ReadManual();
+                    game.Type('5');
+                    Require(!game.CanExplore && !game.StartDecode(), "Main game active during training");
+                    CheckReset(game, 1, GamePhase.Training);
+                }
+                if (route == "marked" || route == "skip")
+                {
+                    practice.ToggleMark(0, 2);
+                    practice.ToggleMark(1, 0);
+                    Require(!practice.IsMarked(0, 2) && !practice.FirstPairDone, "Empty mark or premature hint");
+                    practice.ToggleMark(0, 0);
+                    practice.ToggleMark(1, 0);
+                    Require(practice.FirstPairDone && !practice.IsMarked(1, 0) && !practice.IsMarked(2, 3),
+                        "First pair should advance once without automatic marks");
+                    practice.ToggleMark(1, 0);
+                    practice.Type('9');
+                    practice.Type('0');
+                    practice.Type('x');
+                    Require(practice.Input == "0", "Training input must be a single digit");
+                    practice.Type('\b');
+                    practice.Submit();
+                    Require(practice.Input == "" && practice.Mistakes == 0, "Empty practice submission");
+                    for (int i = 1; i <= 5; i++)
+                    {
+                        practice.Type('4');
+                        practice.Submit();
+                        practice.Submit();
+                        Require(!practice.Solved && practice.Mistakes == i && practice.Input == "" &&
+                            practice.IsMarked(0, 0) && practice.IsMarked(1, 0) && game.Attempts == 3 &&
+                            game.Phase == GamePhase.Training, "Practice retry must preserve marks without penalty");
+                    }
+                    practice.ToggleMark(0, 3);
+                    practice.ToggleMark(2, 3);
+                    practice.Type('1');
+                }
+                if (route == "marked" || route == "unmarked")
+                {
+                    practice.Type('6');
+                    practice.Submit();
+                    practice.Type('9');
+                    practice.ToggleMark(0, 1);
+                    practice.Submit();
+                    Require(practice.Solved && practice.Input == "6" && !practice.IsMarked(0, 1) &&
+                        game.Phase == GamePhase.Training, "Practice success must wait for entry");
+                }
+                game.StartGame();
+                game.StartTraining();
+                practice.Type('5');
+                CheckReset(game, 1);
+                Require(!practice.Solved && practice.Mistakes == 0 && practice.Input == "" && !practice.FirstPairDone &&
+                    !game.IsCrossed(1, 0) && !game.ManualRead && game.Notes.Count == 0, $"Training carried over on {route}");
+                for (int row = 0; row < 3; row++)
+                for (int col = 0; col < 4; col++)
+                    Require(!practice.IsMarked(row, col) && !game.IsMarked(row, 0, col), "Practice marks carried over");
+                SelectCorrect(game);
+                Require(game.StartDecode() && game.Decoding && !game.ManualRead, $"Automatic guide on {route}");
+            }
         }
 
         private static void CheckRecords(StageBook book)
@@ -168,7 +245,7 @@ namespace PhantomThief
                         Require(game.Notes.Count == sources.Length && sources.All(game.Notes.Contains), $"Missing note on path {path}");
                     }
                     SelectCorrect(game);
-                    Require(game.StartDecode() == (stage.id == 1), "Show manual on first decode only");
+                    Require(game.StartDecode() && !game.ManualRead, "Decoding must not open the manual");
                     Submit(game, stage.answer);
                     Require(game.Phase == GamePhase.Unlocked, $"Stage {stage.id} path {path}");
                     game.Next();
@@ -209,7 +286,7 @@ namespace PhantomThief
             game.StartGame();
             game.ReadManual();
             SelectCorrect(game);
-            Require(!game.StartDecode() && game.Decoding && game.Notes.Count == 0, "Already read guide");
+            Require(game.StartDecode() && game.Decoding && game.ManualRead && game.Notes.Count == 0, "Already read guide");
             game.ToggleMark(0, 0, 0);
             game.ToggleMark(0, 0, 2);
             game.ToggleMark(0, 1, 0);
@@ -231,7 +308,7 @@ namespace PhantomThief
             Require(game.Position == 0 && game.Digit(0) == "", "Backspace from blank slot");
             Type(game, "47");
             game.BackToInvestigation();
-            Require(!game.CanSubmit && !game.StartDecode() && game.CanSubmit && game.Position == 2 &&
+            Require(!game.CanSubmit && game.StartDecode() && game.CanSubmit && game.Position == 2 &&
                     game.Input == "4752" && game.IsMarked(0, 1, 0), "Same selection must resume");
             game.BackToInvestigation();
             game.Toggle(2, 0);
@@ -243,7 +320,7 @@ namespace PhantomThief
             game.Retry();
             CheckReset(game, 1);
             SelectCorrect(game);
-            Require(game.ManualRead && !game.StartDecode() && game.Decoding, "Manual after retry");
+            Require(game.ManualRead && game.StartDecode() && game.Decoding, "Manual after retry");
         }
 
         private static void CheckProgression(GameSession game)
@@ -266,7 +343,7 @@ namespace PhantomThief
             game.Toggle(2, 1);
             game.Toggle(0, 0);
             game.Toggle(1, 0);
-            Require(game.CanDecode && !game.Decoding && game.StartDecode() && game.ManualRead, "First manual");
+            Require(game.CanDecode && !game.Decoding && game.StartDecode() && !game.ManualRead, "Unexpected first manual");
             game.Inspect("keyRule");
             game.Toggle(2, 0);
             game.ToggleMark(1, 0, 2);
@@ -282,7 +359,8 @@ namespace PhantomThief
             game.Toggle(2, 0);
             Require(game.Input == "4753" && !game.IsMarked(1, 0, 2) && game.IsCrossed(0, 0) && game.Position == 0,
                 "Combo change");
-            Require(!game.StartDecode() && game.CanSubmit, "Manual repeated after change");
+            Require(game.StartDecode() && game.CanSubmit && !game.ManualRead, "Automatic manual after change");
+            game.ReadManual();
             game.Submit();
             Require(game.Attempts == 1 && game.Feedback == "잠금이 풀리지 않습니다. 남은 기회 1회", "Wrong digits");
             Submit(game, "4752");
@@ -335,12 +413,14 @@ namespace PhantomThief
             Require(game.Phase == GamePhase.Ending && game.HasRuby && !game.IsAway, "Escape");
             game.Restart();
             CheckReset(game, 1, GamePhase.Intro);
+            game.StartTraining();
+            CheckReset(game, 1, GamePhase.Training);
             game.StartGame();
             CheckReset(game, 1);
             game.Visit(4);
             Require(!game.IsAway && !game.IsCrossed(1, 0) && game.Notes.Count == 0 && !game.ManualRead, "New game carry-over");
             SelectCorrect(game);
-            Require(game.StartDecode(), "New game first manual");
+            Require(game.StartDecode() && !game.ManualRead, "Automatic manual in new game");
         }
 
         private static void CheckRetry(GameSession game, int id)

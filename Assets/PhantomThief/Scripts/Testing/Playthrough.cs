@@ -18,6 +18,7 @@ namespace PhantomThief
         private Keyboard keyboard;
         private GameSession State => game.Session;
         private string output;
+        private bool openedManual;
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
         private static void Install()
@@ -88,13 +89,42 @@ namespace PhantomThief
             }
             yield return Settle();
             game = FindAnyObjectByType<MuseumGame>();
-            Check(game && State.Phase == GamePhase.Intro, "Expected introduction");
-            CheckNotes();
-            yield return Snapshot("00-intro");
-            Click("Start");
             keyboard = InputSystem.AddDevice<Keyboard>();
             InputSystem.EnableDevice(keyboard);
+            CheckInvitation();
+            yield return Snapshot("00-intro");
+            yield return InvestigationRun();
+            yield return Restart();
+            yield return EmptyJournalRun();
+            yield return Restart();
+            yield return SkipAfterMistakes();
+            yield return FinishWithoutHelp();
+            yield return Restart();
+            yield return OpenTraining();
+            yield return FinishTraining(withoutMarks: true);
+            yield return FinishWithoutHelp();
+        }
 
+        private IEnumerator Restart()
+        {
+            Click("Restart");
+            yield return Settle();
+            openedManual = false;
+            CheckInvitation();
+        }
+
+        private void CheckInvitation()
+        {
+            Check(game && State.Phase == GamePhase.Intro && !State.HasRuby && !State.ManualRead &&
+                  Shows("해독 훈련") && Shows("바로 잠입") && !Visible("Training"), "Invitation choices");
+            Target("Train");
+            Target("Start");
+            CheckNotes();
+        }
+
+        private IEnumerator InvestigationRun()
+        {
+            yield return TrainWithMarks();
             for (int id = 1; id <= 5; id++)
             {
                 yield return Settle();
@@ -145,11 +175,6 @@ namespace PhantomThief
 
             yield return WaitForEnding();
             yield return Snapshot("06-ending");
-            Click("Restart");
-            yield return Settle();
-            Check(State.Phase == GamePhase.Intro && !State.HasRuby && !State.ManualRead, "Restart");
-            CheckNotes();
-            yield return EmptyJournalRun();
         }
 
         private IEnumerator WaitForEnding()
@@ -172,6 +197,149 @@ namespace PhantomThief
             Capture(label);
             // Resume during Update so the next click can be rendered before checking its targets.
             yield return null;
+        }
+
+        private IEnumerator OpenTraining(bool byKeyboard = false)
+        {
+            if (byKeyboard) yield return PressKey(Key.Enter);
+            else Click("Train");
+            yield return Settle();
+            Check(State.Phase == GamePhase.Training && Visible("Training") && !Visible("Puzzle") &&
+                  !Visible("Book") && !Visible("A1") && !Visible("Submit") && !Visible("Digit-0") &&
+                  !Shows("남은 기회") && !Shows("1 / 5") && !Visible("StartMission"), "Practice only");
+            CheckNoTravel();
+            CheckPracticeInput("");
+            Check(Shows("우선 8 두 개를 눌러 볼까") && !Shows("4 + 2 = 6") && Shows("해독법은 수첩의 보안 매뉴얼에서"),
+                "Missing first hint or premature solution");
+            Target("SkipTraining");
+            CheckPracticeGrid(firstPair: false);
+        }
+
+        private void CheckPracticeGrid(bool firstPair)
+        {
+            Check(State.Training.FirstPairDone == firstPair, "Unexpected first pair state");
+            int[] rows = { 8 + 4 + 1, 8 + 2, 1 };
+            for (int row = 0; row < 3; row++)
+            for (int col = 0; col < 4; col++)
+            {
+                int value = 8 >> col;
+                string name = $"PracticeMark-{row}-{col}";
+                bool printed = (rows[row] & value) != 0;
+                Check(Visible(name) == printed, "Practice slot " + name);
+                if (!printed) continue;
+                Target(name);
+                var button = ButtonNamed(name);
+                Check(Array.Exists(button.GetComponentsInChildren<Text>(), t => t.text == value.ToString()),
+                    "Practice number " + name);
+                var outline = button.transform.Find("Highlight");
+                bool highlighted = outline && outline.gameObject.activeInHierarchy;
+                Check(highlighted == (!firstPair && value == 8), "Practice highlight " + name);
+                CheckPracticeMark(row, col, firstPair && value == 8);
+            }
+        }
+
+        private void CheckPracticeMark(int row, int col, bool expected)
+        {
+            var slash = ButtonNamed($"PracticeMark-{row}-{col}").transform.Find("Slash");
+            Check(State.Training.IsMarked(row, col) == expected && slash &&
+                  slash.gameObject.activeInHierarchy == expected, $"Practice scratch mark {row}, {col}");
+        }
+
+        private void CheckPracticeInput(string expected)
+        {
+            var label = GameObject.Find("PracticeInput")?.GetComponent<Text>();
+            Check(State.Training.Input == expected && label && label.text == expected &&
+                  ButtonNamed("PracticeSubmit").IsInteractable() == (expected != ""), "Practice input " + expected);
+        }
+
+        private IEnumerator TrainWithMarks()
+        {
+            yield return OpenTraining(byKeyboard: true);
+            yield return Snapshot("00-training");
+            yield return PressKey(Key.Enter);
+            Check(State.Training.Mistakes == 0, "Empty practice submission counted");
+            Click("PracticeMark-0-0");
+            CheckPracticeMark(0, 0, true);
+            CheckPracticeMark(1, 0, false);
+            Click("PracticeMark-1-0");
+            CheckPracticeGrid(firstPair: true);
+            Check(Shows("아직 한 쌍이 더 남았네") && !Shows("4 + 2 = 6"), "Second pair hint");
+            yield return Snapshot("00-pair");
+            Click("PracticeMark-0-3");
+            CheckPracticeMark(2, 3, false);
+            Click("PracticeMark-0-3");
+            CheckPracticeMark(0, 3, false);
+            Click("PracticeMark-0-3");
+            Click("PracticeMark-2-3");
+            CheckPracticeMark(0, 3, true);
+            CheckPracticeMark(2, 3, true);
+            Type("5");
+            CheckPracticeInput("5");
+            Type("\b");
+            CheckPracticeInput("");
+            yield return FinishTraining(withoutMarks: false);
+        }
+
+        private IEnumerator FinishTraining(bool withoutMarks)
+        {
+            InputSystem.QueueTextEvent(keyboard, '6');
+            yield return Settle();
+            CheckPracticeInput("6");
+            if (withoutMarks) yield return PressKey(Key.Enter);
+            else Click("PracticeSubmit");
+            yield return Settle();
+            Check(State.Phase == GamePhase.Training && State.Training.Solved &&
+                  Shows("됐어. 실전에선 이렇게 한 자리씩 네 번이면 돼") && Shows("잠입 시작"),
+                "Practice success must wait for the player");
+            yield return Snapshot(withoutMarks ? "09-direct-success" : "00-success");
+            Click("StartMission");
+        }
+
+        private IEnumerator SkipAfterMistakes()
+        {
+            yield return OpenTraining();
+            Click("PracticeMark-0-0");
+            for (int i = 1; i <= 4; i++)
+            {
+                Type("0");
+                CheckPracticeInput("0");
+                Click("PracticeSubmit");
+                yield return null;
+                Check(State.Phase == GamePhase.Training && State.Training.Mistakes == i &&
+                      !State.Training.Solved && !Visible("Retry"), "Practice retry " + i);
+                CheckPracticeInput("");
+                CheckPracticeMark(0, 0, true);
+                CheckPracticeMark(1, 0, false);
+                Check(Shows(i == 1 ? "같은 숫자를 하나만 지우진 않았나" : "A와 C에도 같은 숫자가 보이네"),
+                    "Missing practice feedback " + i);
+                if (i <= 2) yield return Snapshot("08-error-" + i);
+            }
+            Type("9");
+            Click("SkipTraining");
+            yield return Settle();
+            CheckFresh(1);
+            yield return Snapshot("08-skipped");
+        }
+
+        // Exercise the remaining starts through real endings without reading any documents.
+        private IEnumerator FinishWithoutHelp()
+        {
+            for (int id = 1; id <= 5; id++)
+            {
+                yield return null;
+                CheckFresh(id);
+                CheckNotes();
+                Choose(id);
+                Click("Decode");
+                yield return null;
+                CheckDecoding(0);
+                Type(Answers[id - 1]);
+                Click("Submit");
+                yield return null;
+                Check(State.Phase == GamePhase.Unlocked && !State.ManualRead, "Unprompted route " + id);
+                if (id < 5) Click("Next");
+            }
+            yield return WaitForEnding();
         }
 
         private IEnumerator Gate()
@@ -200,15 +368,7 @@ namespace PhantomThief
             CheckDecode(true);
             yield return Snapshot("01-records");
 
-            Click("Decode");
-            yield return Settle();
-            Check(State.ManualRead && Visible("BeginDecoding") && Shows("4 + 2 = 6"), "Missing first manual or practice result");
-            Type("95");
-            Check(State.Input == "", "First manual did not block typing");
-            yield return Snapshot("01-manual");
-            Click("BeginDecoding");
-            yield return Settle();
-            CheckDecoding(0);
+            yield return EnterDecode();
             CheckMarks();
             yield return Snapshot("01-decode");
 
@@ -377,13 +537,16 @@ namespace PhantomThief
 
         private IEnumerator EmptyJournalRun()
         {
-            // Learn early and fail the first lock. Reach the roof without collecting notes or revisiting.
+            // Skip at the invitation and decode before opening the manual.
             Click("Start");
             yield return Settle();
             CheckFresh(1);
+            Choose(1);
+            yield return EnterDecode();
+            Click("Back");
+            yield return Settle();
             yield return ManualFromBook();
             Click("Cross-A1");
-            Choose(1);
             yield return EnterDecode();
             Miss(2);
             Miss(1);
@@ -630,6 +793,8 @@ namespace PhantomThief
             Click("Note-manual");
             yield return Settle();
             Check(State.ManualRead && Shows("4 + 2 = 6"), "Manual source");
+            openedManual = true;
+            if (decode) yield return Snapshot("01-manual");
             Type("28");
             Check(Hit(blocked, out _)?.name != (decode ? "Submit" : "A1"), "Click passed through manual");
             if (decode) yield return Arrow(Key.LeftArrow, position);
@@ -663,7 +828,17 @@ namespace PhantomThief
             Check(State.Phase == GamePhase.Playing && State.Current.id == id && State.HasRuby == (id == 5) &&
                   State.Attempts == 3 && State.Input == "" && State.Feedback == "", $"Reset stage {id}");
             Check(!State.IsAway && State.Viewed.id == id && State.Position == 0, "Fresh lock location or digit");
-            Check(State.ManualRead == (id > 1 || retry), "Unexpected manual history");
+            Check(State.ManualRead == openedManual && !Visible("Manual") && !Visible("Training"),
+                "Unexpected manual or training");
+            if (id == 1 && !retry)
+            {
+                CheckNotes();
+                Check(!State.ManualRead && State.Training.Input == "" && State.Training.Mistakes == 0 &&
+                      !State.Training.Solved && !State.Training.FirstPairDone, "Practice state leaked into gate");
+                for (int row = 0; row < 3; row++)
+                for (int col = 0; col < 4; col++)
+                    Check(!State.Training.IsMarked(row, col), "Practice marks leaked into gate");
+            }
             CheckDecode(false);
             Check(Visible("Travel") == (id > 1), "Travel availability");
             CheckInspections(id);
@@ -716,7 +891,8 @@ namespace PhantomThief
 
         private void CheckDecoding(int position)
         {
-            Check(State.Decoding && State.Position == position && !Visible("BeginDecoding") &&
+            Check(State.Decoding && State.Position == position && State.ManualRead == openedManual &&
+                  !Visible("Manual") && !Visible("Training") &&
                   !Visible("Decode") && !Visible("A1") && !Shows("연습") && !Shows("XOR"),
                 $"Expected decode at {position}, got {State.Position}");
             CheckNoTravel();

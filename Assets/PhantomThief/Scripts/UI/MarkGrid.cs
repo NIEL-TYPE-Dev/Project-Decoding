@@ -6,41 +6,48 @@ using static UnityEngine.TextAnchor;
 
 namespace PhantomThief
 {
+    internal sealed class MarkCell
+    {
+        private readonly Button number;
+        private readonly GameObject strike, highlight;
+
+        public MarkCell(MuseumUI ui, Transform strip, string name, int x, int weight, Action toggle,
+            bool practice = false)
+        {
+            Box(strip, x, 7, 105, 76, Hex(0x112137), 9, Line, 1);
+            var plate = Box(strip, x, 7, 105, 76, Hex(0x304864), 9, Hex(0x56728c), 1.4f, .15f);
+            number = Clickable(plate, name, toggle);
+            if (practice)
+            {
+                highlight = Box(plate.transform, 0, 0, 105, 76, Hex(0x5b4936), 9, Gold, 2.5f, .14f).gameObject;
+                highlight.name = "Highlight";
+            }
+            ui.Label(plate.transform, weight.ToString(), 0, -2, 105, 76, 44, Paper,
+                MiddleCenter, true, ui.Mono).name = "Value";
+            strike = Rect(plate.transform, "Slash", 0, 0, 105, 76).gameObject;
+            Stroke(strike.transform, 52, 38, 77, 37, Night, 8);
+            Stroke(strike.transform, 52, 38, 77, 37, Coral, 4);
+        }
+
+        public void Show(bool printed, bool marked, bool emphasize = false, bool editable = true)
+        {
+            number.gameObject.SetActive(printed);
+            number.interactable = editable;
+            strike.SetActive(marked);
+            if (highlight) highlight.SetActive(emphasize);
+        }
+    }
+
     // Each column has a fixed place on all three slips, including empty columns.
     internal sealed class MarkGrid
     {
         private static readonly string[] Positions = { "첫째", "둘째", "셋째", "넷째" };
         private readonly GameSession game;
-        private readonly Cell[,] cells = new Cell[3, 4];
+        private readonly MarkCell[,] cells = new MarkCell[3, 4];
         private readonly Text[] records = new Text[3], values = new Text[4];
         private readonly Plate[] boxes = new Plate[4];
         private readonly Button clear, submit;
         private readonly Text heading, feedback;
-
-        private sealed class Cell
-        {
-            private readonly Button number;
-            private readonly GameObject strike;
-
-            public Cell(MuseumUI ui, Transform strip, int row, int col, int weight, Action toggle)
-            {
-                int x = 263 + 132 * col;
-                Box(strip, x, 7, 105, 76, Hex(0x112137), 9, Line, 1);
-                var plate = Box(strip, x, 7, 105, 76, Hex(0x304864), 9, Hex(0x56728c), 1.4f, .15f);
-                number = Clickable(plate, $"Mark-{row}-{col}", toggle);
-                ui.Label(plate.transform, weight.ToString(), 0, -2, 105, 76, 44, Paper,
-                    MiddleCenter, true, ui.Mono).name = "Value";
-                strike = Rect(plate.transform, "Slash", 0, 0, 105, 76).gameObject;
-                Stroke(strike.transform, 52, 38, 77, 37, Night, 8);
-                Stroke(strike.transform, 52, 38, 77, 37, Coral, 4);
-            }
-
-            public void Show(bool printed, bool marked)
-            {
-                number.gameObject.SetActive(printed);
-                strike.SetActive(marked);
-            }
-        }
 
         public MarkGrid(MuseumUI ui, Transform root, GameSession session, Action changed, Action back, Action send)
         {
@@ -57,7 +64,7 @@ namespace PhantomThief
                 for (int col = 0; col < 4; col++)
                 {
                     int r = row, c = col;
-                    cells[row, col] = new Cell(ui, strip, row, col, game.Book.weights[col], () =>
+                    cells[row, col] = new MarkCell(ui, strip, $"Mark-{row}-{col}", 263 + 132 * col, game.Book.weights[col], () =>
                     {
                         game.ToggleMark(r, game.Position, c);
                         changed();

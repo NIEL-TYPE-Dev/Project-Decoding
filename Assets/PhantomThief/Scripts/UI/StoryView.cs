@@ -9,7 +9,7 @@ namespace PhantomThief
     {
         public readonly GameObject Root;
 
-        public StoryView(MuseumUI ui, Transform parent, bool ending, Action advance)
+        public StoryView(MuseumUI ui, Transform parent, bool ending, Action advance, Action skip = null)
         {
             var page = Rect(parent, ending ? "Rooftop" : "Invitation", 0, 0, 1280, 720);
             Root = page.gameObject;
@@ -39,11 +39,12 @@ namespace PhantomThief
                 ui.Label(page, "훔쳐갔습니다", left - 3, top + 119, 560, 76, 59, Gold, MiddleLeft, true, ui.Display);
                 Paragraph(ui, page, 271, "폐관 시간이 지났다. 박물관 유리 천장 너머로 달이 떠오른다.\n오늘 밤 내가 노리는 건 보물방에 잠든 새빨간 루비 한 알이다.");
                 Paragraph(ui, page, 348, "박물관은 잠금장치마다 암호를 세 조각으로 나눠\n관장, 보안 책임자, 소장품 관리자에게 한 조각씩 맡긴다.\n원본 기록은 곧바로 지운다.");
-                Paragraph(ui, page, 456, "세 사람의 기록은 손에 넣었다. 문제는 어느 게 어느 문에\n쓰였느냐는 거지. 관장 수첩을 베낀 쪽지는 여기. 보안 매뉴얼도\n챙겼다. 나갈 길은 지난달 조각상을 실어 내던 화물용 천창이다.\n우선 정문 당직 창구부터 살펴볼까.");
+                Paragraph(ui, page, 456, "세 사람의 기록은 손에 넣었다. 문제는 어느 게 어느 문에\n쓰였느냐는 거지. 관장 수첩을 베낀 쪽지는 여기. 보안 매뉴얼도\n챙겼다. 나갈 길은 지난달 조각상을 실어 내던 화물용 천창이다.\n정문으로 가기 전에 잠깐 손을 풀어 볼까.");
+                ui.Secondary(page, "Start", "바로 잠입", left + 246, 601, 202, 64, skip, 21);
             }
 
             int y = ending ? 471 : 601;
-            var button = ui.ActionButton(page, ending ? "Restart" : "Start", ending ? "처음부터" : "시작",
+            var button = ui.ActionButton(page, ending ? "Restart" : "Train", ending ? "처음부터" : "해독 훈련",
                 left, y, 228, 64, advance, out var caption);
             caption.rectTransform.anchoredPosition += Vector2.left * 14;
             Stroke(button.transform, 183, 32, 24, 0, Ink, 2.5f);

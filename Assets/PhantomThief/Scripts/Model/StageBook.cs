@@ -56,9 +56,15 @@ namespace PhantomThief
     [Serializable]
     public sealed class GuideRules
     {
-        public string source, trigger, reset;
-        public int firstStage, result;
-        public bool rememberOnRetry, blockBackground, showPersistentRule;
+        // v0.14 reuses the v0.13 example, but not its automatic guide trigger.
+        public string source;
+        public int[] example;
+        public int result;
+        public bool blockBackground, showPersistentRule;
+
+        public bool HasMark(int row, int column) =>
+            row >= 0 && row < example.Length && column >= 0 && column < 4 &&
+            (example[row] & (8 >> column)) != 0;
     }
 
     [Serializable]
@@ -134,12 +140,15 @@ namespace PhantomThief
 
         public static StageBook Parse(string json)
         {
-            // JsonUtility cannot read arrays of arrays. Flatten only the polygon
-            // coordinates in memory, preserving the shared design JSON on disk.
+            // JsonUtility cannot read arrays of arrays. Flatten the polygons and
+            // encode each example row like one digit of an ordinary record card.
             const string pair = @"\[\s*\d+\s*,\s*\d+\s*\]";
             const string pattern = @"""polygon""\s*:\s*\[\s*(" + pair + @"(?:\s*,\s*" + pair + @")*)\s*\]";
             string flat = Regex.Replace(json, pattern, m =>
                 "\"polygon\":[" + m.Groups[1].Value.Replace("[", "").Replace("]", "") + "]");
+            const string row = @"\[\s*[8421](?:\s*,\s*[8421])*\s*\]";
+            const string sample = @"""example""\s*:\s*\[\s*" + row + @"(?:\s*,\s*" + row + @")*\s*\]";
+            flat = Regex.Replace(flat, sample, m => Regex.Replace(m.Value, row, PracticeMarks));
             var book = JsonUtility.FromJson<StageBook>(flat);
             if (book == null || book.version != "0.13" || book.stages?.Length != 5 ||
                 book.roles?.Length != 3 || Array.Exists(book.roles, string.IsNullOrWhiteSpace) ||
@@ -156,6 +165,19 @@ namespace PhantomThief
             book.ValidateSources();
             book.ValidateExploration();
             return book;
+        }
+
+        private static string PracticeMarks(Match row)
+        {
+            int mask = 0;
+            foreach (char c in row.Value)
+            {
+                if (c < '0' || c > '9') continue;
+                int weight = c - '0';
+                if ((mask & weight) != 0) throw new FormatException("훈련 기록에 같은 숫자가 두 번 있습니다.");
+                mask |= weight;
+            }
+            return mask.ToString();
         }
 
         private static void ValidateStage(Stage stage, int number)
@@ -206,10 +228,10 @@ namespace PhantomThief
                 notebook.deduplicateBy != "id" || notebook.showMissing || notebook.showProgress || notebook.highlightAll)
                 throw new FormatException("조사 수첩 규칙을 확인하세요.");
 
-            if (guide == null || guide.firstStage != 1 || guide.source != "manual" ||
-                guide.trigger != "firstDecodeIfUnread" || guide.reset != "newGame" || !guide.rememberOnRetry ||
+            if (guide == null || guide.source != "manual" || guide.example?.Length != 3 ||
+                guide.example[0] != (8 | 4 | 1) || guide.example[1] != (8 | 2) || guide.example[2] != 1 ||
                 !guide.blockBackground || guide.showPersistentRule || guide.result != 6)
-                throw new FormatException("보안 매뉴얼 규칙을 확인하세요.");
+                throw new FormatException("보안 매뉴얼과 해독 훈련 기록을 확인하세요.");
         }
 
         private void ValidateSources()
