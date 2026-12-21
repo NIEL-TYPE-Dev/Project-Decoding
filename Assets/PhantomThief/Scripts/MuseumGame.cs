@@ -1,0 +1,145 @@
+using System.Collections;
+using UnityEngine;
+using UnityEngine.EventSystems;
+using UnityEngine.InputSystem;
+using UnityEngine.InputSystem.UI;
+using UnityEngine.UI;
+
+namespace PhantomThief
+{
+    [DisallowMultipleComponent]
+    public sealed class MuseumGame : MonoBehaviour
+    {
+        [SerializeField] private TextAsset stageData;
+        public GameSession Session { get; private set; }
+        private MuseumUI ui;
+        private PuzzleView puzzle;
+        private StoryView intro, ending;
+        private Keyboard keyboard;
+        private Chimes chimes;
+        private CanvasGroup page;
+        private Coroutine transition;
+
+        private void Awake()
+        {
+            Application.targetFrameRate = 60;
+            Session = new GameSession(StageBook.Parse(stageData.text));
+            ui = new MuseumUI();
+            chimes = new Chimes(gameObject.AddComponent<AudioSource>());
+
+            var events = new GameObject("EventSystem", typeof(EventSystem), typeof(InputSystemUIInputModule));
+            events.transform.SetParent(transform, false);
+            var screen = new GameObject("Canvas", typeof(RectTransform), typeof(Canvas),
+                typeof(CanvasScaler), typeof(GraphicRaycaster));
+            screen.transform.SetParent(transform, false);
+            screen.GetComponent<Canvas>().renderMode = RenderMode.ScreenSpaceOverlay;
+            var scaler = screen.GetComponent<CanvasScaler>();
+            scaler.uiScaleMode = CanvasScaler.ScaleMode.ScaleWithScreenSize;
+            scaler.referenceResolution = new Vector2(1280, 720);
+            scaler.screenMatchMode = CanvasScaler.ScreenMatchMode.Expand;
+            var root = MuseumUI.Rect(screen.transform, "Museum", 0, 0, 1280, 720);
+            root.anchorMin = root.anchorMax = new Vector2(.5f, .5f);
+            root.anchoredPosition = Vector2.zero;
+            page = root.gameObject.AddComponent<CanvasGroup>();
+            intro = new StoryView(ui, root, false, () => { Session.StartGame(); ShowPage(); });
+            ending = new StoryView(ui, root, true, () => { Session.Restart(); ShowPage(); });
+            puzzle = new PuzzleView(ui, root, Session, Select, Submit,
+                () => { Session.Next(); ShowPage(); }, () => { Session.Retry(); ShowPage(); });
+            ShowPage(false);
+        }
+
+        private void OnEnable()
+        {
+            InputSystem.onDeviceChange += DeviceChanged;
+            BindKeyboard(Keyboard.current);
+        }
+
+        private void OnDisable()
+        {
+            InputSystem.onDeviceChange -= DeviceChanged;
+            BindKeyboard(null);
+        }
+
+        private void DeviceChanged(InputDevice device, InputDeviceChange change)
+        {
+            if (device is Keyboard) BindKeyboard(Keyboard.current);
+        }
+
+        private void BindKeyboard(Keyboard device)
+        {
+            if (keyboard != null) keyboard.onTextInput -= Key;
+            keyboard = device;
+            if (keyboard != null) keyboard.onTextInput += Key;
+        }
+
+        private void Key(char character)
+        {
+            if (Session.Phase != GamePhase.Playing) return;
+            string before = Session.Input;
+            if (character == '\b') Session.Backspace();
+            else Session.Type(character);
+            if (before == Session.Input) return;
+            puzzle.ShowInput();
+            chimes.Key();
+        }
+
+        private void Select(int row, int column)
+        {
+            Session.Toggle(row, column);
+            puzzle.ShowSelection();
+            chimes.Card(row, Session.Selected(row) != -1);
+        }
+
+        private void Submit()
+        {
+            if (!Session.CanSubmit) return;
+            Session.Submit();
+            puzzle.Refresh();
+            if (Session.Phase == GamePhase.Unlocked)
+            {
+                chimes.Open();
+                if (Session.Current.id == 5) StartCoroutine(Escape());
+            }
+            else chimes.Wrong();
+        }
+
+        private IEnumerator Escape()
+        {
+            yield return new WaitForSecondsRealtime(2.4f);
+            Session.FinishEscape();
+            ShowPage();
+        }
+
+        private void ShowPage(bool animate = true)
+        {
+            bool start = Session.Phase == GamePhase.Intro;
+            bool end = Session.Phase == GamePhase.Ending;
+            intro.Root.SetActive(start);
+            ending.Root.SetActive(end);
+            puzzle.Root.SetActive(!start && !end);
+            if (puzzle.Root.activeSelf) puzzle.Refresh();
+            if (!animate) return;
+            if (end) chimes.Escape();
+            else chimes.Turn();
+            if (transition != null) StopCoroutine(transition);
+            transition = StartCoroutine(Reveal());
+        }
+
+        private IEnumerator Reveal()
+        {
+            for (float t = 0; t < .24f; t += Time.unscaledDeltaTime)
+            {
+                page.alpha = Mathf.SmoothStep(.35f, 1, t / .24f);
+                yield return null;
+            }
+            page.alpha = 1;
+            transition = null;
+        }
+
+        private void OnDestroy()
+        {
+            ui?.Dispose();
+            chimes?.Dispose();
+        }
+    }
+}

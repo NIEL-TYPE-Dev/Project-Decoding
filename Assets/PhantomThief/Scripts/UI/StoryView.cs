@@ -1,0 +1,63 @@
+using System;
+using UnityEngine;
+using static PhantomThief.MuseumUI;
+using static UnityEngine.TextAnchor;
+
+namespace PhantomThief
+{
+    internal sealed class StoryView
+    {
+        public readonly GameObject Root;
+
+        public StoryView(MuseumUI ui, Transform parent, bool ending, Action advance)
+        {
+            var page = Rect(parent, ending ? "Rooftop" : "Invitation", 0, 0, 1280, 720);
+            Root = page.gameObject;
+            Box(page, 0, 0, 1280, 720, Hex(0x13233b), 0, default, 0, .48f);
+
+            // The illustration is framed like a print on the left leaf of a book.
+            Box(page, 42, 44, 572, 632, Night, 19, Hex(0x927f5f), 1.5f);
+            Art(page, 48, 50, 560, 620, ending ? 6 : 0);
+            Diamond(page, 42, 360, 8, Gold);
+            Diamond(page, 614, 360, 8, Gold);
+            const int left = 678;
+            int top = ending ? 173 : 64;
+            Diamond(page, left + 9, top + 13, 12, Gold, true);
+            Diamond(page, left + 9, top + 13, 4, Gold);
+            ui.Label(page, ending ? "에   필   로   그" : "예   고   장", left + 35, top - 4, 200, 34, 17, Gold, MiddleLeft, true);
+            int bar = ending ? 860 : 820;
+            Box(page, bar, top + 13, 1211 - bar, 1, Hex(0x71664e));
+            Diamond(page, 1213, top + 13, 5, Gold);
+            if (ending)
+            {
+                ui.Label(page, "루비 획득 · 탈출 성공", left - 3, top + 58, 560, 76, 48, Gold, MiddleLeft, true, ui.Display);
+                Paragraph(ui, page, 348, "지붕 위를 달리던 괴도의 실루엣이 어둠 속으로 사라진다.\n조금 전까지 루비가 놓여 있던 자리에는 둥근 달빛만 남았다.");
+            }
+            else
+            {
+                ui.Label(page, "괴도는 엄청난 것을", left - 3, top + 50, 560, 70, 53, Paper, MiddleLeft, true, ui.Display);
+                ui.Label(page, "훔쳐갔습니다", left - 3, top + 119, 560, 76, 59, Gold, MiddleLeft, true, ui.Display);
+                Paragraph(ui, page, 294, "폐관 시간이 지났다. 박물관 유리 천장 너머로 달이 떠오른다.\n오늘 밤 내가 노리는 건 보물방에 잠든 새빨간 루비 한 알이다.");
+                Paragraph(ui, page, 382, "박물관은 잠금장치마다 암호를 세 조각으로 나눠\n관장, 보안 책임자, 소장품 관리자에게 한 조각씩 맡긴다.\n원본 기록은 곧바로 지운다.");
+                Paragraph(ui, page, 500, "세 사람의 기록은 모두 손에 넣었다. 서로 다른 잠금장치의\n조각이 뒤섞였지만, 다행히 암호마다 끝자리 하나는 알아냈다.");
+            }
+
+            int y = ending ? 471 : 601;
+            var button = ui.ActionButton(page, ending ? "Restart" : "Start", ending ? "처음부터" : "시작",
+                left, y, 228, 64, advance, out var caption);
+            caption.rectTransform.anchoredPosition += Vector2.left * 14;
+            Stroke(button.transform, 183, 32, 24, 0, Ink, 2.5f);
+            Stroke(button.transform, 190, 27.5f, 14, -43, Ink, 2.5f);
+            Stroke(button.transform, 190, 36.5f, 14, 43, Ink, 2.5f);
+        }
+
+        private static void Paragraph(MuseumUI ui, Transform parent, float y, string text)
+        {
+            foreach (var line in text.Split('\n'))
+            {
+                ui.Label(parent, line, 678, y, 560, 30, 18, Hex(0xc9d6e7));
+                y += 31;
+            }
+        }
+    }
+}
