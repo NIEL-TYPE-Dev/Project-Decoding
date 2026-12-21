@@ -4,6 +4,14 @@
 
 ![정문에서 조사하고 세 사람의 기록을 고르는 화면](Docs/Images/Museum.png)
 
+## v0.13 변경 요약
+
+- 다섯 스테이지마다 기록을 고르는 단서가 달라집니다. 정문에서는 서명 시각과 창구를 확인하고, 금고에서는 밀랍에 찍힌 도장과 기록을 맞춰 봅니다.
+- 그림 속 물건 8곳을 직접 조사할 수 있습니다. 문서 6건은 열어 본 것만 수첩에 남고, 밀랍과 절차판은 확대해서 살펴봅니다.
+- 현장 조사와 표식 해독을 분리했습니다. 이전 장소를 다녀와도 선택한 카드, 입력한 숫자, 메모와 남은 기회가 유지됩니다.
+
+카드 조합 40개와 자료 열람 경로 64개를 검사했습니다. Unity 에디터와 Windows 두 해상도에서 엔딩까지 자동 플레이를 마쳤습니다. [게임 변경 내역](https://github.com/NIEL-TYPE-Dev/Project-Decoding/commit/5e73601e98f88119672d59525335efab8e069cba)과 [검증 결과](Docs/AI/UnityProjectContext.md#검증-결과)를 확인할 수 있습니다.
+
 ## 실행
 
 - **Windows x64**에서 `Builds/v0.13/Windows/PhantomThief.exe`를 실행합니다. 다른 PC에서는 `Builds/PhantomThief-v0.13-Windows-x64.zip`을 통째로 풀고 실행 파일을 엽니다.

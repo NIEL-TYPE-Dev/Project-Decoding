@@ -8,7 +8,7 @@ Unity 6000.7.1f1 LTS에서 이 저장소의 루트를 엽니다. Project 창에�
 
 - 기존 전용 씬과 카메라, Museum 오브젝트를 유지했습니다. 데이터 에셋의 GUID를 유지해 `MuseumGame.stageData`가 [Stages-v0.13.json](../../Assets/PhantomThief/Data/Stages-v0.13.json)을 참조합니다. 기획서의 첨부 JSON과 내용을 대조했습니다.
 - 에디터 리비전은 `d6f3d73be958`입니다. Built-in Render Pipeline 2D, uGUI 2.7.0, Input System 6.7.0과 Windows x64 Mono를 사용합니다. 한글은 시스템 글꼴에 의존합니다.
-- 버전을 `ProjectSettings/ProjectSettings.asset`에서 0.13로 지정했습니다. 로컬 빌드는 `Builds/v0.13/`에 분리해 앞선 버전의 실행 파일과 ZIP을 보존했습니다.
+- `ProjectSettings/ProjectSettings.asset`의 게임 버전은 0.13입니다. 로컬에는 v0.13 개발 빌드(`Builds/v0.13/Test/`), 배포 빌드(`Builds/v0.13/Windows/`)와 배포용 ZIP(`Builds/PhantomThief-v0.13-Windows-x64.zip`)만 남겼습니다. 빌드와 ZIP은 Git에서 제외합니다.
 
 ## 구현 내역
 
