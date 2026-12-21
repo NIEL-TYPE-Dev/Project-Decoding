@@ -9,12 +9,14 @@ namespace PhantomThief
 {
     internal sealed class Notebook
     {
+        private const int PageSize = 5;
         public readonly GameObject Root;
         private readonly GameSession game;
-        private readonly Text origin, title, body;
-        private readonly Button briefing, journal;
+        private readonly Text origin, title, body, pageNumber;
+        private readonly Button briefing, journal, previous, next;
         private readonly Dictionary<string, Button> entries = new Dictionary<string, Button>();
         private readonly Action turn, readManual;
+        private int currentPage;
 
         public Notebook(MuseumUI ui, Transform page, GameSession session, Action close, Action manual, Action turn)
         {
@@ -39,14 +41,17 @@ namespace PhantomThief
                     () => Select(source), 17);
                 entries.Add(id, button);
             }
+            previous = ui.Secondary(sheet, "NotePrev", "이전", 34, 476, 108, 48, () => TurnPage(-1), 17);
+            next = ui.Secondary(sheet, "NoteNext", "다음", 257, 476, 108, 48, () => TurnPage(1), 17);
+            pageNumber = ui.Label(sheet, "", 142, 476, 115, 48, 17, Gold, MiddleCenter, true);
             var paper = Box(sheet, 395, 121, 603, 403, Hex(0x102037), 12, Line, 1.4f).transform;
             Box(paper, 0, 21, 4, 361, Gold, 2);
-            origin = ui.Label(paper, "", 36, 31, 535, 39, 17, Gold, MiddleLeft, true);
-            title = ui.Label(paper, "", 36, 70, 535, 65, 25, Paper, MiddleLeft, true);
-            Box(paper, 36, 151, 531, 1, Line);
-            body = ui.Label(paper, "", 36, 180, 531, 204, 21, Hex(0xd6e0ed), UpperLeft);
+            origin = ui.Label(paper, "", 36, 19, 535, 35, 17, Gold, MiddleLeft, true);
+            title = ui.Label(paper, "", 36, 54, 535, 53, 25, Paper, MiddleLeft, true);
+            Box(paper, 36, 117, 531, 1, Line);
+            body = ui.Label(paper, "", 36, 137, 531, 245, 20, Hex(0xd6e0ed), UpperLeft);
             body.name = "NoteText";
-            body.lineSpacing = 1.28f;
+            body.lineSpacing = 1.2f;
         }
 
         public static string Origin(Evidence source) => source.stage switch
@@ -67,15 +72,39 @@ namespace PhantomThief
         {
             Highlight(briefing, !fieldNotes);
             Highlight(journal, fieldNotes);
+            ShowPage(fieldNotes ? game.Notes : game.Book.briefing, 0);
+        }
+
+        private void TurnPage(int direction)
+        {
+            ShowPage(game.Notes, currentPage + direction);
+            turn();
+        }
+
+        private static void SetPageButton(Button button, bool visible, bool enabled)
+        {
+            button.gameObject.SetActive(visible);
+            button.interactable = enabled;
+            button.GetComponentInChildren<Text>(true).color = enabled ? Paper : Muted;
+        }
+
+        private void ShowPage(IReadOnlyList<string> list, int page)
+        {
+            currentPage = Mathf.Clamp(page, 0, (list.Count - 1) / PageSize);
+            int start = currentPage * PageSize;
+            int end = Math.Min(start + PageSize, list.Count);
+            bool paged = list.Count > PageSize;
+            SetPageButton(previous, paged, start > 0);
+            SetPageButton(next, paged, end < list.Count);
+            pageNumber.text = paged ? $"{currentPage + 1}쪽" : "";
             foreach (var button in entries.Values) button.gameObject.SetActive(false);
-            IReadOnlyList<string> list = fieldNotes ? game.Notes : game.Book.briefing;
-            for (int i = 0; i < list.Count; i++)
+            for (int i = start; i < end; i++)
             {
                 var button = entries[list[i]];
-                ((RectTransform)button.transform).anchoredPosition = new Vector2(199.5f, -212 - 57 * i);
+                ((RectTransform)button.transform).anchoredPosition = new Vector2(199.5f, -212 - 57 * (i - start));
                 button.gameObject.SetActive(true);
             }
-            if (list.Count > 0) Display(game.Book.Source(list[0]));
+            if (list.Count > 0) Display(game.Book.Source(list[start]));
             else
             {
                 origin.text = "현장 기록";

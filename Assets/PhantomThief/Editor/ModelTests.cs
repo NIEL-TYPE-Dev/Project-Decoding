@@ -11,17 +11,81 @@ namespace PhantomThief
         [MenuItem("Phantom Thief/Run Model Tests")]
         public static void Run()
         {
-            var asset = AssetDatabase.LoadAssetAtPath<TextAsset>("Assets/PhantomThief/Data/Stages-v0.13.json");
-            Require(asset != null, "Missing v0.13 stage data");
+            var asset = AssetDatabase.LoadAssetAtPath<TextAsset>("Assets/PhantomThief/Data/Stages-v0.15.json");
+            Require(asset != null, "Missing v0.15 stage data");
             var book = StageBook.Parse(asset.text);
             CheckTraining(book);
             CheckRecords(book);
+            CheckEvidence(book);
             CheckExploration(book);
             CheckNoteRoutes(book);
+            CheckHints(book);
             CheckEmptyNotebook(book);
             CheckGuideAndEditing(new GameSession(book));
             CheckProgression(new GameSession(book));
-            Debug.Log("Phantom Thief model passed: optional training, 40 combinations, 64 inspection paths, 8 exploration targets, 5 locks, travel, guide, input, retries, ending and restart.");
+            Debug.Log("Phantom Thief model passed: optional training, 40 combinations, 1024 inspection paths, 12 exploration targets, 5 locks, travel, guide, input, retries, ending and restart.");
+        }
+
+        private static void CheckHints(StageBook book)
+        {
+            // Each run omits a single source to exercise both sides of every hint gate.
+            foreach (var stage in book.stages)
+            {
+                var second = stage.hints[1].requires;
+                var last = stage.hints[2].requires;
+                Require(second.Length > 0 && last.Length > 0, "Missing hint conditions");
+                foreach (var hint in stage.hints)
+                    Require(!hint.line.Contains(stage.answer) && !stage.cards.Any(c => hint.line.Contains(c.id)),
+                        $"Hint reveals an answer at {stage.id}");
+                foreach (var omitted in second.Concat(last).Append(null))
+                {
+                    var game = new GameSession(book);
+                    Require(game.AvailableHints == 0, "Hint outside the investigation");
+                    game.StartGame();
+                    while (game.Current != stage)
+                    {
+                        SelectCorrect(game);
+                        game.StartDecode();
+                        Submit(game, game.Current.answer);
+                        game.Next();
+                    }
+                    Require(game.AvailableHints == 1 && !game.Retried, "Unexpected initial hint level");
+                    foreach (string id in second.Concat(last))
+                    {
+                        if (id == omitted) continue;
+                        game.Visit(book.Source(id).stage);
+                        if (game.IsAway) Require(game.AvailableHints == 0, "Hint on a revisit");
+                        game.Inspect(id);
+                        game.ReturnToLock();
+                    }
+                    int expected = second.Contains(omitted) ? 1 : 2;
+                    Require(game.AvailableHints == expected, $"Premature hint at {stage.id}");
+                    SelectCorrect(game);
+                    game.StartDecode();
+                    Require(game.AvailableHints == 0, "Hint while decoding");
+                    for (int i = 0; i < 3; ++i) Submit(game, "0000");
+                    Require(game.Phase == GamePhase.Failed && game.AvailableHints == 0, "Hint while failed");
+                    game.Retry();
+                    Require(game.AvailableHints == (omitted == null ? 3 : expected),
+                        $"Retry hint at {stage.id} without {omitted}");
+                    SelectCorrect(game);
+                    game.StartDecode();
+                    Submit(game, stage.answer);
+                    Require(game.AvailableHints == 0, "Hint on a cleared lock");
+                    if (stage.id < 5)
+                    {
+                        game.Next();
+                        Require(!game.Retried, "Retry carried to the next lock");
+                    }
+                    else
+                    {
+                        game.FinishEscape();
+                        game.Restart();
+                        game.StartGame();
+                        Require(game.AvailableHints == 1 && !game.Retried, "Hints survived a new game");
+                    }
+                }
+            }
         }
 
         private static void CheckTraining(StageBook book)
@@ -103,6 +167,20 @@ namespace PhantomThief
         private static void CheckRecords(StageBook book)
         {
             string[] answers = { "4752", "2067", "5475", "7503", "0917" };
+            string[] solutions = { "A1B1C1", "A2B1C2", "A2B2C1", "A1B2C2", "A1B2C1" };
+            // Each hex digit preserves one group of 8/4/2/1 marks from the original six cards.
+            string[] marks =
+            {
+                "69A3 5CC2 3CCD 7DEB 123C 736D",
+                "48D2 59E3 AA5C 9838 C6EE D3D8",
+                "7C84 6DB5 8529 A36A 9AAA C9CB",
+                "94B6 85E7 582B 3C39 EE99 DD8C",
+                "6C3A 5D5B AB4A B36C D641 B712"
+            };
+            int[][] remaining =
+            {
+                new[] { 4, 2, 1 }, new[] { 4, 2, 1 }, new[] { 4, 1 }, new[] { 4, 1 }, new[] { 3, 2, 1 }
+            };
             string[] firstGroup = { "0110", "0011", "0001" };
             for (int row = 0; row < 3; row++)
             for (int col = 0; col < 4; col++)
@@ -110,7 +188,11 @@ namespace PhantomThief
 
             foreach (var stage in book.stages)
             {
-                int winners = 0;
+                int index = stage.id - 1;
+                string printed = string.Join(" ", stage.cards.Select(card =>
+                    string.Concat(card.marks.Select(value => value.ToString("X")))));
+                Require(printed == marks[index], $"Changed marks in stage {stage.id}");
+                var counts = new int[remaining[index].Length];
                 var codes = new HashSet<string>();
                 for (int i = 0; i < 8; i++)
                 {
@@ -119,13 +201,21 @@ namespace PhantomThief
                     var c = stage.Card(2, i % 2);
                     string code = ReadMarks(book, a, b, c);
                     Require(codes.Add(code), $"Duplicate code in stage {stage.id}");
-                    if (!MatchesClues(stage.id, Fields(a), Fields(b), Fields(c))) continue;
+                    var clues = CheckClues(stage, Fields(a), Fields(b), Fields(c));
+                    int passed = 0;
+                    while (passed < clues.Length && clues[passed])
+                    {
+                        counts[passed]++;
+                        passed++;
+                    }
+                    if (passed != clues.Length) continue;
 
-                    winners++;
                     Require(stage.correctCards.SequenceEqual(new[] { a.id, b.id, c.id }) &&
-                            code == stage.answer && code == answers[stage.id - 1], $"Stage {stage.id} solution mismatch");
+                            a.id + b.id + c.id == solutions[index] &&
+                            code == stage.answer && code == answers[index], $"Stage {stage.id} solution mismatch");
                 }
-                Require(winners == 1, $"Stage {stage.id} has {winners} solutions");
+                Require(counts.SequenceEqual(remaining[index]),
+                    $"Stage {stage.id} remaining candidates: 8 -> {string.Join(" -> ", counts)}");
             }
         }
 
@@ -156,31 +246,71 @@ namespace PhantomThief
             return int.Parse(time[0]) * 60 + int.Parse(time[1]);
         }
 
-        // Recreate the clues using only player-visible card data, never the solution IDs.
-        private static bool MatchesClues(int id, string[] a, string[] b, string[] c)
+        private static int Kilograms(string value)
         {
-            switch (id)
+            Require(value.EndsWith(" kg", StringComparison.Ordinal), $"Missing kg unit: {value}");
+            return int.Parse(value.Substring(0, value.Length - 3));
+        }
+
+        // Apply the clues in order, using the visible card fields rather than the solution IDs.
+        private static bool[] CheckClues(Stage stage, string[] a, string[] b, string[] c)
+        {
+            switch (stage.id)
             {
                 case 1:
-                    return a[1] == b[1] && Minutes(c[0]) - Minutes(b[0]) == 2 && Minutes(a[0]) > Minutes(c[0]);
+                    return new[] { a[1] == b[1], Minutes(c[0]) - Minutes(b[0]) == 2, Minutes(a[0]) > Minutes(c[0]) };
                 case 2:
-                    return Minutes(a[0]) - Minutes(b[0]) == 2 && Math.Abs(Minutes(a[0]) - Minutes(c[0])) == 4 &&
-                           Minutes(b[0]) < Minutes(c[0]);
+                    return new[] { Minutes(a[0]) - Minutes(b[0]) == 2,
+                        Math.Abs(Minutes(a[0]) - Minutes(c[0])) >= 3, Minutes(b[0]) < Minutes(c[0]) };
                 case 3:
                     var stamps = new[] { a[0], b[0], c[0] };
-                    return stamps.Count(s => s == "△ 삼각형") == 2 && stamps.Count(s => s == "□ 사각형") == 1;
+                    return new[] { stamps.Contains("△ 삼각형") && stamps.Contains("□ 사각형"),
+                        stamps.Count(s => s == b[0]) == 2 };
                 case 4:
-                    return Minutes(c[1]) < Minutes(a[0]) && b[0] == c[0];
+                    return new[] { b[0] == c[0], Minutes(c[1]) < Minutes(a[0]) };
                 case 5:
-                    return Minutes(a[0]) < Minutes(c[0]) && Minutes(c[0]) < Minutes(b[0]);
-                default: throw new ArgumentOutOfRangeException(nameof(id));
+                    int cargo = Kilograms(b[0]), crate = Kilograms(c[0]);
+                    int lighter = Math.Min(Kilograms(stage.Card(2, 0).info), Kilograms(stage.Card(2, 1).info));
+                    return new[] { Kilograms(a[0]) + crate == cargo, cargo >= 680, crate == lighter };
+                default: throw new ArgumentOutOfRangeException(nameof(stage.id));
             }
+        }
+
+        private static void CheckEvidence(StageBook book)
+        {
+            void Expect(string id, params string[] phrases)
+            {
+                string text = book.Source(id).text;
+                foreach (string phrase in phrases)
+                    Require(text.Contains(phrase), $"Missing clue in {id}: {phrase}");
+            }
+
+            Expect("gateNote", "같은 창구");
+            Expect("shift", "접수 서명", "인계 서명", "00:02:00");
+            Expect("keyRule", "제3조", "인계 서명란", "정문 열쇠", "전시 케이스 열쇠");
+            Expect("desk", "00:02:00", "3분 이상");
+            Expect("video", "보안 책임자", "소장품 관리자", "비어 있다");
+            Require(!book.Source("video").text.Any(char.IsDigit), "CCTV must not show a timestamp");
+            Expect("seal", "삼각형 하나", "사각형 하나", "떨어져");
+            Expect("vaultPolicy", "본인의 인장", "한 번씩");
+            Expect("memo", "내 것과 같은 모양", "하나 더");
+            Expect("caseLedger", "먹지", "일련번호", "위조본");
+            Require(book.stages[3].line == "“루비 하나에 서류가 이렇게 많다니. 어디, 한 장씩 볼까?”",
+                "Case dialogue must leave the forgery and approval order to the player");
+            Expect("transport", "전시품 한 점", "빈 상자");
+            Expect("night", "조각상", "보조 모터");
+            Expect("packing", "무거운 쪽", "수리");
+            Expect("procedure", "680 kg 미만", "680 kg 이상", "보조 모터");
+            var roof = book.stages[4];
+            Require(roof.cards.Select(card => Kilograms(card.info)).SequenceEqual(new[] { 620, 580, 660, 700, 80, 120 }) &&
+                roof.recordLabels[0].Contains("전시품 등록 중량") && roof.recordLabels[1].Contains("화물 계측 중량") &&
+                roof.recordLabels[2].Contains("빈 상자 중량"), "Shipment records and units");
         }
 
         private static void CheckExploration(StageBook book)
         {
             var rules = book.exploration;
-            Require(rules.objects.Length == 8 && rules.objects.Count(o => o.save) == 6 &&
+            Require(rules.objects.Length == 12 && rules.objects.Count(o => o.save) == 10 &&
                     rules.availableOnRevisit.SequenceEqual(new[] { 1, 2 }), "Exploration mapping");
             Require(book.stages.Select(s => s.exploreArt ?? "").SequenceEqual(
                 new[] { "booth.svg", "desk.svg", "vault.svg", "", "roof.svg" }), "Exploration art");
@@ -192,10 +322,28 @@ namespace PhantomThief
                         !item.Contains(r[0] - .1f, r[1]) && !item.Contains(r[0], r[1] + r[3]) &&
                         !item.Contains(0, 0), $"Bounds of {item.id}");
             }
+            // Adjacent documents, including the slip in the policy book, must be independently clickable.
+            foreach (var group in rules.objects.GroupBy(item => item.stage))
+            {
+                var items = group.ToArray();
+                for (int y = 0; y < rules.viewBox[1]; y++)
+                for (int x = 0; x < rules.viewBox[0]; x++)
+                {
+                    ExploreObject hit = null;
+                    foreach (var item in items)
+                    {
+                        if (!item.Contains(x + .5f, y + .5f)) continue;
+                        if (hit != null)
+                            throw new InvalidOperationException($"Overlapping targets {hit.id}/{item.id} at {x},{y}");
+                        hit = item;
+                    }
+                }
+            }
             Require(targets["desk"].Contains(132.9f, 110) && !targets["desk"].Contains(133, 110) &&
                     !targets["video"].Contains(132.9f, 110) && targets["video"].Contains(133, 110),
                 "Monitor halves must be separate");
-            Require(!targets["vaultPolicy"].Contains(34, 180) && targets["vaultPolicy"].Contains(53, 180) &&
+            Require(!targets["vaultPolicy"].Contains(39, 180) && targets["vaultPolicy"].Contains(53, 180) &&
+                    !targets["memo"].Contains(135, 196) && targets["memo"].Contains(143, 196) &&
                     !targets["caseLedger"].Contains(390, 180) && targets["caseLedger"].Contains(390, 270) &&
                     !targets["seal"].Contains(241, 88) && targets["seal"].Contains(312, 92),
                 "Polygon outlines must clip their bounding boxes");
@@ -203,12 +351,13 @@ namespace PhantomThief
 
         private static void CheckNoteRoutes(StageBook book)
         {
-            Require(book.briefing.SequenceEqual(new[] { "gateNote", "manual" }) &&
-                book.stages.Select(s => string.Join(",", s.inspect)).SequenceEqual(
-                    new[] { "shift,keyRule", "desk,video,vaultPolicy,caseLedger", "", "", "" }) &&
+            Require(book.sources.Length == 14 && book.briefing.SequenceEqual(new[] { "gateNote", "manual" }) &&
+                book.stages.Select(s => string.Join(",", s.inspect.OrderBy(id => id))).SequenceEqual(
+                    new[] { "keyRule,shift,transport", "caseLedger,desk,memo,night,packing,vaultPolicy,video", "", "", "" }) &&
                 book.stages.Select(s => string.Join(",", s.visible)).SequenceEqual(new[] { "", "", "seal", "", "procedure" }) &&
-                book.stages.Select(s => string.Join(",", s.references)).SequenceEqual(
-                    new[] { "gateNote", "", "vaultPolicy", "keyRule,caseLedger", "" }), "Source placement");
+                book.stages.Select(s => string.Join(",", s.references.OrderBy(id => id))).SequenceEqual(
+                    new[] { "gateNote", "", "memo,vaultPolicy", "caseLedger,keyRule", "night,packing,transport" }),
+                "Source placement");
 
             var sources = book.stages.SelectMany(s => s.inspect).ToArray();
             for (int path = 0; path < (1 << sources.Length); path++)
@@ -253,8 +402,7 @@ namespace PhantomThief
             }
         }
 
-        // Revisit nothing. Select the last lock's cards in all six orders while
-        // the underlying shipment procedure stays A → C → B.
+        // Select the last lock's cards in all six orders without revisiting or collecting evidence.
         private static void CheckEmptyNotebook(StageBook book)
         {
             foreach (string order in new[] { "ABC", "ACB", "BAC", "BCA", "CAB", "CBA" })

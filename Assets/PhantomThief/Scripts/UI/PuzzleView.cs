@@ -11,7 +11,7 @@ namespace PhantomThief
         public readonly GameObject Root;
         private readonly GameSession game;
         private readonly Text location, position, chances, quote, sign, status, visited, active;
-        private readonly Text outcome, description, nextLabel;
+        private readonly Text incident, outcome, description, nextLabel;
         private readonly DeviceArt device;
         private readonly Text[] labels = new Text[3];
         private readonly Plate[] rules = new Plate[3];
@@ -21,7 +21,7 @@ namespace PhantomThief
         private readonly MarkGrid marks;
         private readonly MuseumOverlay overlay;
         private readonly GameObject investigation, records, revisit, decoding, report, ruby;
-        private readonly Button book, explore, travel, decode, next, retry;
+        private readonly Button book, explore, travel, hint, decode, next, retry;
 
         public bool Reading => overlay.Visible;
         public void CloseSheet() => overlay.Close();
@@ -69,7 +69,7 @@ namespace PhantomThief
             status = ui.Label(picture, "", 16, 15, 76, 31, 15, Gold, MiddleCenter, true);
             quote = ui.Label(field, "", 62, 498, 532, 66, 19, Paper, MiddleCenter, true);
             quote.lineSpacing = 1.12f;
-            plateTitle = ui.Label(picture, "반출 절차", 250, 155, 136, 28, 16, Gold, MiddleCenter, true);
+            plateTitle = ui.Label(picture, "크레인 사양", 250, 155, 136, 28, 16, Gold, MiddleCenter, true);
 
             records = Rect(field, "Records", 0, 0, 1280, 720).gameObject;
             var grid = records.transform;
@@ -99,6 +99,7 @@ namespace PhantomThief
             Box(explore.transform, 52, 21, 20, 20, Night, 10, Gold, 2.5f);
             Stroke(explore.transform, 72, 41, 14, -45, Gold, 3);
             travel = ui.Secondary(field, "Travel", game.Book.travel.openLabel, 48, 606, 192, 68, overlay.Travel);
+            hint = ui.Secondary(field, "Hint", "추리 힌트", 472, 606, 168, 68, overlay.Hint);
             revisit = Rect(field, "Revisit", 0, 0, 1280, 720).gameObject;
             var away = revisit.transform;
             Box(away, 646, 107, 586, 457, Blue, 15, Line, 1.5f, .15f);
@@ -118,9 +119,9 @@ namespace PhantomThief
             report = Rect(field, "Outcome", 0, 0, 1280, 720).gameObject;
             var summary = report.transform;
             Box(summary, 646, 107, 586, 457, Blue, 15, Line, 1.5f, .14f);
-            Diamond(summary, 939, 178, 13, Gold);
-            Box(summary, 805, 178, 112, 1, Line);
-            Box(summary, 961, 178, 112, 1, Line);
+            incident = ui.Label(summary, "", 802, 151, 274, 44, 19, Muted, MiddleCenter, true);
+            Box(summary, 731, 173, 80, 1, Line);
+            Box(summary, 1067, 173, 80, 1, Line);
             outcome = ui.Label(summary, "", 661, 205, 556, 65, 34, Gold, MiddleCenter, true);
             description = ui.Label(summary, "", 675, 290, 528, 117, 20, Paper, MiddleCenter);
             description.lineSpacing = 1.27f;
@@ -164,13 +165,16 @@ namespace PhantomThief
             travel.gameObject.SetActive(playing && stage.id > 1);
             explore.gameObject.SetActive(game.CanExplore);
             ((RectTransform)travel.transform).anchoredPosition = new Vector2(game.CanExplore ? 356 : 144, -640);
+            hint.gameObject.SetActive(choosing);
+            ((RectTransform)hint.transform).anchoredPosition = new Vector2(stage.id > 1 && game.CanExplore ? 556 : 344, -640);
             plateTitle.gameObject.SetActive(scene.id == 5 && !open);
             device.Show(scene.id, open || away, away && game.HasRuby);
             status.text = open || away ? "열림" : "잠김";
             status.color = open || away ? Green : Gold;
             sign.text = scene.id == 1 ? "박물관" : scene.id == 2 ? "보물방" : "";
-            quote.text = away ? "이미 잠금을 풀어 둔 곳이다." : scene.line.Replace(". ", ".\n");
-            if (quote.preferredWidth > 528) SetWrapped(quote, scene.line);
+            string line = away ? "이미 잠금을 풀어 둔 곳이다." : open ? scene.afterUnlock : scene.line;
+            quote.text = line.Replace(". ", ".\n");
+            if (quote.preferredWidth > 528) SetWrapped(quote, line);
             if (away)
             {
                 visited.text = scene.location;
@@ -189,6 +193,8 @@ namespace PhantomThief
                 ShowSelection();
                 return;
             }
+            // The incident title can reveal the forgery, so only show it after success.
+            incident.text = open ? stage.incident : stage.location;
             outcome.text = open ? (stage.id == 4 ? "루비 획득" : "잠금 해제 성공") : game.Feedback;
             outcome.color = open ? Gold : Coral;
             description.text = open ? stage.action.Replace(". ", ".\n") :

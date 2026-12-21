@@ -49,8 +49,9 @@ namespace PhantomThief
                 case 7: DeskDetail(); break;
                 case 8: BoothDetail(); break;
                 case 9: SealDetail(); break;
-                case 10: ProcedureDetail(); break;
+                case 10: MotorPlateDetail(); break;
                 case 11: PracticeLock(); break;
+                case 12: CameraDetail(); break;
             }
             mesh = null;
         }
@@ -381,6 +382,9 @@ namespace PhantomThief
                 Box(Gold, x, y - 5, 7, 4);
                 if (i != 2) Box(Gold, x, y - 10, 6, 2);
             }
+            Box(Light, 264, 201, 15, 26, Gold);
+            Box(Brass, 267, 207, 9, 8);
+            Box(Brass, 267, 219, 9, 1.5f);
         }
 
         void BoothDetail()
@@ -463,6 +467,17 @@ namespace PhantomThief
             Spark(346, 198, 6);
             Disc(Gold, 312, 176, 3);
 
+            // The same crate is printed on the shipping rule and the packing log.
+            Box(Ink, 188, 137, 44, 76);
+            Box(Light, 186, 134, 44, 76, 0xdfc18e);
+            Disc(Brass, 208, 137, 3);
+            Disc(Gold, 208, 136, 2);
+            Crate(208, 156);
+            Box(0x804237, 192, 173, 32, 2.5f);
+            for (int i = 0; i < 4; i++)
+                Box(Brass, 192, 181 + 6 * i, i == 3 ? 17 : 31, 2);
+            Tri(Brass, 222, 210, 222, 202, 230, 202);
+
             Box(0x724a43, 0, 250, 416, 23, 0x382237);
             Box(Gold, 0, 271, 416, 5, Brass);
             Box(Ink, 0, 276, 416, 18);
@@ -470,6 +485,16 @@ namespace PhantomThief
             Box(Brass, 124, 285, 168, 1);
             Box(Ink, 195, 281, 26, 10);
             Spark(208, 285, 6, Gold);
+        }
+
+        void Crate(float x, float y)
+        {
+            const int wood = 0x844d35;
+            Box(wood, x - 12, y - 10, 24, 20);
+            Box(Gold, x - 10, y - 8, 20, 16);
+            for (int i = -1; i <= 1; ++i) Box(Brass, x + 5 * i, y - 8, 1, 16);
+            Line(wood, x - 10, y - 8, x + 10, y + 8, 2);
+            Line(wood, x - 10, y + 8, x + 10, y - 8, 2);
         }
 
         void SecurityDesk()
@@ -506,6 +531,7 @@ namespace PhantomThief
             Box(0x84263e, 202, 229, 61, 4);
             Quad(Light, 205, 224, 232, 227, 232, 232, 203, 230);
             Quad(Gold, 232, 227, 258, 224, 262, 230, 232, 232);
+            Box(0xffca89, 190, 226, 10, 6);
             // Brass lamp on the opposite end of the counter.
             Disc(Ink, 300, 229, 23, 255, false, .18f);
             Box(Brass, 297, 180, 6, 49);
@@ -513,6 +539,10 @@ namespace PhantomThief
             Disc(Light, 300, 192, 8);
             Quad(0x4e8385, 283, 170, 317, 170, 329, 193, 271, 193, 255, 0x1a4148);
             Box(Gold, 271, 191, 58, 3);
+            Box(0x47708b, 279, 199, 16, 20, Navy);
+            Disc(Light, 287, 206, 3);
+            Box(Light, 305, 199, 16, 20, Gold);
+            Box(Brass, 309, 204, 8, 7);
         }
 
         void DeskDetail()
@@ -556,8 +586,57 @@ namespace PhantomThief
             Box(Gold, 300, 40, 70, 3);
             Box(Gold, 282, 85, 106, 4, Light);
             NightMonitor();
+            ShiftReports();
+            LooseMemo();
+            Place(10, 36, .8f);
             PolicyBook();
+            Place();
             Ledger();
+        }
+
+        void ShiftReports()
+        {
+            // Separate clipboards on the lamp stand, one on each side of its stem.
+            Box(Shadow, 270, 97, 128, 5);
+            for (int x = 269; x <= 338; x += 69)
+            {
+                bool night = x == 269;
+                Box(Ink, x + 2, 96, 57, 68);
+                Box(night ? Steel : Brass, x, 93, 57, 68);
+                Box(night ? Blue : Light, x + 2, 95, 53, 64, night ? Navy : 0xf1ca94);
+                Box(Brass, x + 17, 93, 23, 7, Gold);
+                Box(Light, x + 17, 93, 23, 1.5f);
+                int rule = night ? Ice : 0x804237;
+                Box(rule, x + 8, 130, 41, 1);
+                for (int i = 0; i < 3; i++)
+                {
+                    Box(rule, x + 9, 136 + i * 7, 3, 3);
+                    Box(rule, x + 16, 136 + i * 7, i == 2 ? 21 : 30, 2);
+                }
+            }
+            Disc(Light, 295, 115, 10);
+            Disc(Blue, 299, 111, 9);
+            Spark(307, 113, 4);
+            Spark(282, 107, 2);
+            Crate(366, 115);
+        }
+
+        void LooseMemo()
+        {
+            // A handwritten slip tucked behind the teal handbook.
+            Quad(Ink, 141, 196, 185, 196, 178, 260, 132, 260);
+            Quad(0xffefce, 126, 194, 184, 194, 176, 258, 126, 258, 255, 0xf5b479);
+            Tri(Brass, 165, 258, 166, 248, 177, 248);
+            Box(0xb54b42, 151, 194, 6, 13);
+            Tri(0xb54b42, 151, 207, 157, 207, 151, 211);
+            for (int i = 0; i < 5; i++)
+            {
+                int x = 146 - i, y = 216 + 6 * i;
+                Line(Blue, x, y, x + 8, y - 2, 1.7f);
+                Line(Blue, x + 8, y - 2, x + 10, y, 1.7f);
+                Line(Blue, x + 10, y, x + 28 - (i * 5) % 12, y - 2, 1.7f);
+            }
+            Line(0xb54b42, 141, 244, 160, 242, 2);
         }
 
         void NightMonitor()
@@ -581,24 +660,79 @@ namespace PhantomThief
                 Box(Ice, 53, y, 21, 3);
                 Box(0x6aa7bd, 80, y, 44 - (i * 7) % 21, 3);
             }
-            // Corridor camera, with columns tapering toward a bright doorway.
-            Box(0x5c8fa8, 133, 55, 1, 93);
-            Box(Navy, 138, 59, 108, 85);
-            Quad(Steel, 138, 59, 246, 59, 204, 89, 180, 89, 255, Blue);
-            Quad(Blue, 180, 114, 204, 114, 246, 144, 138, 144, 255, Steel);
-            for (int side = -1; side <= 1; side += 2)
-            for (int i = 0; i < 3; ++i)
-            {
-                int d = 44 - 12 * i;
-                Box(0x447397, 190 + d * side, 66 + 9 * i, 4, 71 - i * 18);
-                Line(Ice, 192 + side * 7, 113, 192 + side * (8 + i * 22), 144, 1, 95);
-            }
-            Box(cyan, 180, 89, 24, 25, Steel);
-            Box(Blue, 191, 90, 2, 24);
-            Box(Ice, 180, 65, 24, 3);
-            Box(Ice, 185, 76, 14, 2);
-            Disc(0xff8466, 236, 68, 4);
+            Box(0x7b2d3f, 37, 119, 88, 22);
+            Tri(0xffbd80, 49, 122, 57, 137, 41, 137);
+            Box(Shadow, 48, 127, 2, 5);
+            Box(Shadow, 48, 133, 2, 2);
+            Box(0xffbd80, 62, 125, 52, 3);
+            Box(0xffbd80, 62, 132, 38, 2);
             Quad(Ice, 68, 55, 94, 55, 54, 148, 31, 148, 16);
+
+            // A still frame recovered from the corridor camera. No time code survived.
+            Box(0x5c8fa8, 133, 55, 1, 93);
+            Box(Ink, 136, 57, 112, 89);
+            Place(140, 65, .25f);
+            CameraDetail();
+            Place();
+        }
+
+        void CameraDetail()
+        {
+            Box(Navy, 0, 0, 416, 294, Shadow);
+            Quad(Blue, 0, 0, 386, 0, 191, 82, 84, 82, 255, Steel);
+            Box(Ice, 84, 82, 107, 86, Steel);
+            Box(Blue, 135, 82, 3, 86);
+            for (int i = 0; i < 3; i++)
+            {
+                Box(0x477896, 13 + i * 28, 28 + i * 23, 10 - i * 2, 196 - i * 32);
+                Box(Ice, 73 + i * 29, 17 + i * 25, 119 - i * 38, 4);
+            }
+            // Uniformed guard rising from the chair, pen left beside the register.
+            Box(Ink, 141, 156, 66, 78);
+            Box(Blue, 146, 161, 56, 67, Navy);
+            Quad(Ink, 75, 125, 121, 106, 161, 137, 159, 221);
+            Quad(Ink, 73, 125, 135, 150, 150, 230, 52, 230);
+            Quad(Blue, 79, 121, 126, 110, 156, 136, 100, 170, 255, Navy);
+            Tri(Ice, 78, 121, 116, 113, 82, 169);
+            Tri(Shadow, 80, 137, 88, 134, 81, 169);
+            Quad(Shadow, 122, 128, 150, 133, 165, 180, 139, 186);
+            Line(Steel, 144, 140, 159, 175, 2);
+            Quad(Blue, 139, 181, 158, 175, 181, 195, 161, 202, 255, Shadow);
+            Quad(Ice, 162, 196, 179, 191, 193, 202, 168, 204);
+            Quad(Ice, 81, 66, 128, 76, 118, 112, 88, 119, 255, Steel);
+            Tri(Ice, 83, 77, 75, 94, 95, 96);
+            Quad(Ink, 101, 73, 129, 68, 123, 107, 112, 101);
+            Quad(Blue, 69, 53, 127, 42, 137, 63, 82, 82, 255, Ink);
+            Quad(Ink, 77, 74, 132, 61, 124, 76, 55, 85);
+            Line(Ice, 77, 73, 130, 60, 2);
+            Disc(Ice, 86, 62, 5);
+            Disc(Ink, 88, 87, 2);
+            Box(Steel, 0, 205, 416, 58, Blue);
+            Box(Ink, 0, 263, 416, 31);
+            Quad(Ice, 84, 209, 153, 209, 177, 253, 70, 253);
+            for (int i = 0; i < 4; i++) Box(Blue, 92, 216 + i * 9, 52, 2);
+            Line(Ink, 174, 217, 206, 231, 5);
+            Line(Ice, 174, 216, 206, 230, 1.5f);
+            Line(Ice, 168, 237, 233, 175, 1.5f);
+            for (int y = 4; y < 294; y += 5) Box(Ice, 0, y, 416, 1, -1, 29);
+            Box(Ice, 22, 20, 5, 15);
+            Box(Ice, 32, 20, 5, 15);
+
+            // Enlarged document. Only the upper signature line has ink on it.
+            Box(Ink, 225, 32, 177, 238);
+            Box(Ice, 221, 28, 177, 238);
+            Box(Shadow, 224, 31, 171, 232);
+            Box(0xd9eaf4, 231, 76, 157, 179, 0xabcedf);
+            Box(Steel, 231, 164, 157, 1);
+            Box(Blue, 244, 146, 131, 1);
+            Box(Blue, 244, 233, 131, 1);
+            Line(Navy, 251, 142, 273, 121, 2.5f);
+            Line(Navy, 273, 121, 265, 152, 2.5f);
+            Line(Navy, 265, 152, 290, 126, 2.5f);
+            Line(Navy, 290, 126, 281, 142, 2.5f);
+            Line(Navy, 281, 142, 305, 134, 2.5f);
+            Line(Navy, 305, 134, 312, 141, 2.5f);
+            Line(Navy, 312, 141, 353, 132, 2.5f);
         }
 
         void PolicyBook()
@@ -837,8 +971,6 @@ namespace PhantomThief
             Box(0x662637, 271, 120, 79, 37);
             Box(0xdb7055, 271, 122, 79, 2);
             Box(0xdb7055, 271, 152, 79, 2);
-            Box(0xa13830, 310, 177, 9, 17);
-            Disc(0xc54a38, 314.5f, 194, 4.5f);
             Disc(0xd05b40, 331, 107, 5);
             Disc(0xd05b40, 250, 156, 5);
             Stamps();
@@ -856,11 +988,25 @@ namespace PhantomThief
             Place();
         }
 
-        // Use the same impressions and rotations on the door and in the close-up.
+        // A torn ribbon and scattered flakes leave no contour of the lost impression.
         void Stamps()
         {
+            Quad(0x682033, 286, 143, 334, 144, 329, 156, 286, 157);
+            Quad(0xb84b37, 297, 137, 316, 132, 307, 149, 289, 150);
+            Quad(0x812933, 288, 146, 308, 141, 303, 151, 289, 157);
+            Line(0xff9e71, 292, 155, 303, 151, 1.7f);
+            Line(0xff9e71, 303, 151, 307, 146, 1.7f);
+            Quad(0xb44732, 316, 144, 321, 138, 337, 147, 333, 155);
+            Line(0xff9e71, 316, 144, 330, 149, 1.7f);
+            Quad(0xb44732, 301, 175, 306, 170, 311, 173, 310, 176);
+            Quad(0x963037, 306, 174, 312, 172, 315, 176, 311, 179);
+            Line(0xff9e71, 302, 174, 306, 170, 1.7f);
+            Line(0xff9e71, 306, 170, 309, 172, 1.7f);
+            Disc(0xea8051, 313, 157, 2);
+            Disc(0xcd5439, 327, 168, 3);
+            Disc(0xea8051, 313, 188, 1.7f);
+            Disc(0xcd5439, 294, 170, 2.4f);
             Wax(306, 115, 3, -101);
-            Wax(310, 160, 3, -78);
             Wax(268, 139, 4, -51);
         }
 
@@ -989,6 +1135,14 @@ namespace PhantomThief
             Box(Steel, 0, 28, 416, 5);
             Box(Shadow, 0, 251, 416, 43, Ink);
             Box(Steel, 0, 251, 416, 5);
+            // Two worn tracks on the sill left by the cargo sled.
+            for (int x = 60; x <= 172; x += 112)
+            {
+                Quad(Blue, x, 251, x + 18, 251, x + 8, 294, x - 13, 294, 255, Navy);
+                Line(Ice, x, 251, x - 9, 282, 2, 160);
+                Line(Brass, x + 12, 251, x + 4, 287, 3);
+                Line(Steel, x + 5, 256, x - 4, 294, 1.5f);
+            }
             if (!unlocked)
             {
                 Quad(Ice, 245, 32, 264, 32, 115, 251, 96, 251, 50);
@@ -1010,9 +1164,52 @@ namespace PhantomThief
                 Spark(85, 199, 12); Spark(274, 173, 8); Spark(194, 215, 6);
                 Line(Ink, 157, 0, 180, 294, 6);
                 Line(Gold, 159, 0, 182, 294, 1);
+                Climb();
             }
             CargoHoist();
-            if (!unlocked) ProcedureSign();
+            if (!unlocked) MotorPlate();
+        }
+
+        void Climb()
+        {
+            // A high grip and a boot braced against the rope, silhouetted by the moon.
+            Quad(Ink, 184, 158, 204, 166, 180, 191, 164, 185);
+            Quad(Ink, 164, 181, 180, 186, 184, 212, 173, 214);
+            Quad(Ink, 173, 207, 184, 207, 188, 217, 159, 218);
+            Line(Ice, 162, 217, 174, 211, 1.6f);
+            Quad(Ink, 192, 162, 234, 153, 237, 168, 197, 181);
+            Quad(Ink, 222, 159, 237, 154, 227, 200, 217, 201);
+            Tri(Navy, 234, 157, 225, 190, 224, 163);
+            Quad(Ink, 217, 195, 226, 195, 242, 207, 216, 204);
+            Line(Gold, 232, 159, 225, 188, 1.2f);
+
+            Quad(Ink, 159, 77, 167, 74, 179, 108, 167, 112);
+            Quad(Ink, 167, 110, 176, 103, 205, 122, 195, 134);
+            Quad(Ink, 155, 67, 166, 61, 171, 74, 157, 80);
+            Line(Ice, 155, 67, 164, 62, 2);
+            Line(Gold, 160, 81, 170, 77, 3);
+            // The lining and scarf stream behind the thief.
+            Quad(0xb92445, 142, 147, 202, 121, 187, 159, 115, 192);
+            Quad(Ink, 136, 141, 202, 118, 183, 151, 107, 164);
+            Tri(Blue, 136, 141, 189, 123, 116, 158);
+            Tri(Ink, 122, 180, 158, 144, 198, 134);
+            Line(Ice, 136, 141, 184, 124, 1.5f);
+            Quad(Ink, 189, 121, 218, 121, 205, 172, 181, 168);
+            Tri(Navy, 188, 142, 210, 131, 193, 161);
+            Tri(Light, 204, 126, 217, 123, 208, 146);
+            Place(151, 16, .4f);
+            TopHat();
+            Place();
+            Quad(0xb22345, 133, 119, 169, 129, 160, 135, 121, 118);
+            Quad(0xe33955, 158, 127, 203, 119, 210, 125, 160, 135);
+            Spark(201, 123, 5, Gold);
+
+            Quad(Ink, 208, 126, 219, 123, 243, 140, 237, 151);
+            Quad(Ink, 234, 143, 259, 117, 267, 125, 239, 151);
+            Quad(Ink, 257, 120, 260, 107, 279, 116, 265, 127);
+            Line(Ice, 237, 140, 254, 122, 1.6f);
+            Line(Gold, 253, 123, 262, 131, 3);
+            Ruby(275, 104, 17);
         }
 
         void CargoHoist()
@@ -1037,6 +1234,9 @@ namespace PhantomThief
                 Line(Ink, 105 + 22 * side, 50, 105 + 12 * side, 120, 6);
                 Line(Ice, 105 + 22 * side, 50, 105 + 12 * side, 120, 2);
             }
+            Box(Ink, 66, 54, 80, 20);
+            Motor(84, 64, 21, Gold);
+            Motor(128, 64, 17, Ice);
             Hook(Ink, 12);
             Hook(Gold, 7);
             Tri(Light, 91, 184, 92, 169, 98, 181);
@@ -1068,7 +1268,22 @@ namespace PhantomThief
             }
         }
 
-        void ProcedureSign()
+        void Motor(float x, float y, float radius, int trim)
+        {
+            Disc(Ink, x, y, radius);
+            Ring(trim, x, y, radius * .9f, radius * .1f);
+            Disc(Blue, x, y, radius * .68f);
+            for (int i = 0; i < 8; i++)
+            {
+                float angle = Mathf.PI * i / 4;
+                float u = radius * Mathf.Sin(angle), v = radius * Mathf.Cos(angle);
+                Line(trim, x + .38f * u, y + .38f * v, x + .63f * u, y + .63f * v, radius * .11f);
+            }
+            Disc(trim, x, y, radius * .25f);
+            Disc(Ink, x, y, radius * .12f);
+        }
+
+        void MotorPlate()
         {
             // Keep the outer silhouette aligned to the full inspection area.
             Box(Shadow, 343, 111, 24, 183);
@@ -1077,16 +1292,18 @@ namespace PhantomThief
             Box(Gold, 243, 150, 149, 117, Brass);
             Box(0x162842, 246, 153, 143, 111);
             Box(Brass, 256, 185, 123, 1);
-            for (int i = 0; i < 3; i++)
+            for (int i = 0; i < 2; i++)
             {
-                int y = 195 + 22 * i;
-                Box(Gold, 259, y, 12, 12);
-                Box(Ice, 278, y + 1, 61 + 8 * i, 4);
-                Box(Steel, 278, y + 9, 87 - 11 * i, 2);
+                int y = 207 + 33 * i;
+                Box(Ice, 259, y - 5, 59, 4);
+                Box(Steel, 259, y + 4, 39, 2);
+                Motor(338, y, 13, Gold);
+                if (i == 1) Motor(366, y, 11, Ice);
+                else Ring(Blue, 366, y, 10, 2);
             }
         }
 
-        void ProcedureDetail()
+        void MotorPlateDetail()
         {
             Box(0x091627, 0, 0, 416, 294);
             Box(0xd2a66a, 7, 7, 402, 280);
@@ -1099,17 +1316,13 @@ namespace PhantomThief
                 Disc(0xeed097, x, 270, 3);
             }
             Line(Brass, 47, 69, 369, 69, 1.5f);
-            // The UI places each row's number, initial, role and action over the plate.
-            for (int y = 100; y <= 230; y += 65)
-            {
-                Disc(0x233957, 64, y, 18);
-                Ring(Gold, 64, y, 18.75f, 1.5f);
-                if (y == 230) break;
-                Line(Gold, 64, y + 20, 64, y + 40, 2);
-                Line(Gold, 58, y + 34, 64, y + 40, 2);
-                Line(Gold, 64, y + 40, 70, y + 34, 2);
-                Line(0x455d74, 96, y + 32, 366, y + 32);
-            }
+            Line(Blue, 40, 179, 376, 179, 1);
+            Line(Blue, 232, 86, 232, 251, 1);
+            Motor(273, 139, 28, Gold);
+            Ring(Blue, 348, 139, 22, 2);
+            Line(Steel, 339, 139, 357, 139, 2);
+            Motor(273, 221, 28, Gold);
+            Motor(348, 221, 24, Ice);
         }
 
         void TopHat()

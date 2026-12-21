@@ -56,7 +56,6 @@ namespace PhantomThief
     [Serializable]
     public sealed class GuideRules
     {
-        // v0.14 reuses the v0.13 example, but not its automatic guide trigger.
         public string source;
         public int[] example;
         public int result;
@@ -104,10 +103,18 @@ namespace PhantomThief
     }
 
     [Serializable]
+    public sealed class DeductionHint
+    {
+        public string line;
+        public string[] requires;
+    }
+
+    [Serializable]
     public sealed class Stage
     {
         public int id;
-        public string location, line, action, nextLabel, skill, mode, play, art, exploreArt;
+        public string location, incident, line, afterUnlock, action, nextLabel, skill, mode, play, art, exploreArt;
+        public DeductionHint[] hints;
         public string[] inspect, visible, references, recordLabels;
         public RecordCardData[] cards;
         public string[] correctCards;
@@ -150,14 +157,14 @@ namespace PhantomThief
             const string sample = @"""example""\s*:\s*\[\s*" + row + @"(?:\s*,\s*" + row + @")*\s*\]";
             flat = Regex.Replace(flat, sample, m => Regex.Replace(m.Value, row, PracticeMarks));
             var book = JsonUtility.FromJson<StageBook>(flat);
-            if (book == null || book.version != "0.13" || book.stages?.Length != 5 ||
+            if (book == null || book.version != "0.15" || book.stages?.Length != 5 ||
                 book.roles?.Length != 3 || Array.Exists(book.roles, string.IsNullOrWhiteSpace) ||
                 book.weights?.Length != 4 || book.weights[0] != 8 || book.weights[1] != 4 ||
                 book.weights[2] != 2 || book.weights[3] != 1 ||
                 book.submit == null || book.submit.requiredDigits != 4 || book.submit.requiredRecords != 3 ||
                 book.submit.attempts != 3 || book.submit.requiresSourceRead ||
                 book.submit.screen != "decode" || !book.submit.onlyOnExplicitSubmit)
-                throw new FormatException("v0.13 스테이지 구성과 제출 규칙을 확인하세요.");
+                throw new FormatException("v0.15 스테이지 구성과 제출 규칙을 확인하세요.");
 
             for (int i = 0; i < book.stages.Length; i++)
                 ValidateStage(book.stages[i], i + 1);
@@ -183,7 +190,11 @@ namespace PhantomThief
         private static void ValidateStage(Stage stage, int number)
         {
             if (stage == null || stage.id != number || string.IsNullOrWhiteSpace(stage.location) ||
-                string.IsNullOrWhiteSpace(stage.line) || string.IsNullOrWhiteSpace(stage.action) ||
+                string.IsNullOrWhiteSpace(stage.incident) || string.IsNullOrWhiteSpace(stage.line) ||
+                string.IsNullOrWhiteSpace(stage.afterUnlock) || string.IsNullOrWhiteSpace(stage.action) ||
+                stage.hints?.Length != 3 ||
+                Array.Exists(stage.hints, hint => hint == null || string.IsNullOrWhiteSpace(hint.line) ||
+                    hint.requires == null) || stage.hints[0].requires.Length != 0 ||
                 (number < 5 && string.IsNullOrWhiteSpace(stage.nextLabel)) ||
                 stage.answer?.Length != 4 || !Array.TrueForAll(stage.answer.ToCharArray(), c => c >= '0' && c <= '9') ||
                 stage.correctCards?.Length != 3 || stage.cards?.Length != 6 ||
@@ -262,6 +273,12 @@ namespace PhantomThief
                 foreach (string id in stage.references)
                     if (!available.Contains(id))
                         throw new FormatException($"{stage.id}단계의 참고 자료를 확인하세요 ({id}).");
+
+                foreach (var hint in stage.hints)
+                foreach (string id in hint.requires)
+                    if (Array.IndexOf(stage.inspect, id) < 0 && Array.IndexOf(stage.visible, id) < 0 &&
+                        (Array.IndexOf(stage.references, id) < 0 || Source(id).kind != "inspect"))
+                        throw new FormatException($"{stage.id}단계 힌트에 필요한 자료를 확인하세요 ({id}).");
             }
         }
 

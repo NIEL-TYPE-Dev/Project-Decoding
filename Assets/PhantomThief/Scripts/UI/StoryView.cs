@@ -21,7 +21,7 @@ namespace PhantomThief
             Diamond(page, 42, 360, 8, Gold);
             Diamond(page, 614, 360, 8, Gold);
             const int left = 678;
-            int top = ending ? 173 : 64;
+            const int top = 64;
             Diamond(page, left + 9, top + 13, 12, Gold, true);
             Diamond(page, left + 9, top + 13, 4, Gold);
             ui.Label(page, ending ? "에   필   로   그" : "예   고   장", left + 35, top - 4, 200, 34, 17, Gold, MiddleLeft, true);
@@ -31,7 +31,14 @@ namespace PhantomThief
             if (ending)
             {
                 ui.Label(page, "루비 획득 · 탈출 성공", left - 3, top + 58, 560, 76, 48, Gold, MiddleLeft, true, ui.Display);
-                Paragraph(ui, page, 348, "지붕 위를 달리던 괴도의 실루엣이 어둠 속으로 사라진다.\n조금 전까지 루비가 놓여 있던 자리에는 둥근 달빛만 남았다.");
+                Paragraph(ui, page, 221, "지붕 위를 달리던 괴도의 실루엣이 어둠 속으로 사라진다.");
+                // Frame a close-up of the same plinth the player left in the vault.
+                Box(page, left - 4, 277, 542, 221, Night, 17, Hex(0x927f5f), 1.5f);
+                var plinth = Art(page, left, 281, 534, 213, 4);
+                plinth.name = "MoonlitPlinth";
+                plinth.rectTransform.sizeDelta = new Vector2(534, 534 * 294f / 416);
+                plinth.Show(4, true, true);
+                Paragraph(ui, page, 521, "조금 전까지 루비가 놓여 있던 자리에는 둥근 달빛만 남았다.");
             }
             else
             {
@@ -44,9 +51,8 @@ namespace PhantomThief
                 ui.Label(page, "v" + Application.version, left + 458, 601, 77, 64, 16, Muted, MiddleRight, false, ui.Mono);
             }
 
-            int y = ending ? 471 : 601;
             var button = ui.ActionButton(page, ending ? "Restart" : "Train", ending ? "처음부터" : "해독 훈련",
-                left, y, 228, 64, advance, out var caption);
+                left, 601, 228, 64, advance, out var caption);
             caption.rectTransform.anchoredPosition += Vector2.left * 14;
             Stroke(button.transform, 183, 32, 24, 0, Ink, 2.5f);
             Stroke(button.transform, 190, 27.5f, 14, -43, Ink, 2.5f);

@@ -8,6 +8,7 @@ namespace PhantomThief
     public sealed class GameSession
     {
         private readonly List<string> notes = new List<string>();
+        private readonly HashSet<string> observations = new HashSet<string>();
         private readonly int[] selected = new int[3];
         private readonly bool[,] crossed = new bool[3, 2];
         private readonly bool[,,] marked = new bool[3, 4, 4];
@@ -28,12 +29,29 @@ namespace PhantomThief
         public bool HasRuby { get; private set; }
         public bool ManualRead { get; private set; }
         public bool Decoding { get; private set; }
+        public bool Retried { get; private set; }
 
         private bool Investigating => Phase == GamePhase.Playing && !Decoding;
         public bool CanExplore => Investigating && !string.IsNullOrEmpty(Viewed.exploreArt) &&
             (!IsAway || Array.IndexOf(Book.exploration.availableOnRevisit, Viewed.id) >= 0);
         public bool CanDecode => Investigating && !IsAway && Array.IndexOf(selected, -1) < 0;
         public bool CanSubmit => Decoding && Array.IndexOf(digits, string.Empty) < 0;
+
+        // Each hint adds to the previous one's requirements. No hint gates a submission.
+        public int AvailableHints
+        {
+            get
+            {
+                if (!Investigating || IsAway) return 0;
+                for (int i = 1; i < Current.hints.Length; ++i)
+                {
+                    if (i == 2 && !Retried) return i;
+                    foreach (string id in Current.hints[i].requires)
+                        if (!notes.Contains(id) && !observations.Contains(id)) return i;
+                }
+                return Current.hints.Length;
+            }
+        }
 
         public GameSession(StageBook book)
         {
@@ -76,7 +94,10 @@ namespace PhantomThief
 
         public void Inspect(string id)
         {
-            if (CanExplore && Array.IndexOf(Viewed.inspect, id) >= 0 && !notes.Contains(id))
+            if (!CanExplore) return;
+            if (Array.IndexOf(Viewed.visible, id) >= 0)
+                observations.Add(id);
+            else if (Array.IndexOf(Viewed.inspect, id) >= 0 && !notes.Contains(id))
                 notes.Add(id);
         }
 
@@ -193,14 +214,16 @@ namespace PhantomThief
                 return;
 
             stageIndex++;
+            Retried = false;
             Array.Clear(crossed, 0, crossed.Length);
             ResetPuzzle(GamePhase.Playing);
         }
 
         public void Retry()
         {
-            if (Phase == GamePhase.Failed)
-                ResetPuzzle(GamePhase.Playing);
+            if (Phase != GamePhase.Failed) return;
+            Retried = true;
+            ResetPuzzle(GamePhase.Playing);
         }
 
         public void FinishEscape()
@@ -219,8 +242,10 @@ namespace PhantomThief
         {
             stageIndex = 0;
             HasRuby = false;
+            Retried = false;
             ManualRead = false;
             notes.Clear();
+            observations.Clear();
             Array.Clear(crossed, 0, crossed.Length);
             ResetPuzzle(GamePhase.Intro);
         }

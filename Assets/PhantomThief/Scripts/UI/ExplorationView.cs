@@ -11,7 +11,7 @@ namespace PhantomThief
         public readonly GameObject Root, Observation;
         private readonly Text heading, caption, summary, plateTitle;
         private readonly DeviceArt scene;
-        private readonly GameObject seal, board;
+        private readonly GameObject footage, seal, board;
         private readonly ExploreRegion[] regions;
         private ExploreRegion current;
 
@@ -28,7 +28,7 @@ namespace PhantomThief
             int w = book.exploration.viewBox[0], h = book.exploration.viewBox[1];
             var art = Scaled(panel, "ExploreArt", 22, 82, w, h, 786f / w);
             scene = Art(art, 0, 0, w, h, 8);
-            plateTitle = ui.Label(art, "반출 절차", 250, 155, 136, 28, 16, Gold, MiddleCenter, true);
+            plateTitle = ui.Label(art, "크레인 사양", 250, 155, 136, 28, 16, Gold, MiddleCenter, true);
             regions = new ExploreRegion[book.exploration.objects.Length];
             for (int i = 0; i < regions.Length; i++)
             {
@@ -47,21 +47,22 @@ namespace PhantomThief
             caption = ui.Label(paper, "", 72, 12, 577, 60, 26, Gold, MiddleLeft, true);
             ui.Secondary(paper, "CloseDetail", "닫기", 699, 18, 116, 49, close);
             var picture = Scaled(paper, "DetailArt", 112, 87, 416, 294, 1.5f);
+            footage = Rect(picture, "CameraFrame", 0, 0, 416, 294).gameObject;
+            Art(footage.transform, 0, 0, 416, 294, 12);
+            ui.Label(footage.transform, "서명대 확대", 231, 33, 157, 40, 17, Hex(0xb5d6ed), MiddleCenter, true);
+            ui.Label(footage.transform, book.roles[1], 231, 79, 157, 40, 16, Ink, MiddleCenter, true);
+            ui.Label(footage.transform, book.roles[2], 231, 167, 157, 40, 16, Ink, MiddleCenter, true);
             seal = Art(picture, 0, 0, 416, 294, 9).transform.parent.gameObject;
             board = Rect(picture, "Procedure", 0, 0, 416, 294).gameObject;
             Art(board.transform, 0, 0, 416, 294, 10);
-            ui.Label(board.transform, book.Source("procedure").label, 30, 24, 356, 40, 21, Gold, MiddleCenter, true);
-            int[] order = { 0, 2, 1 };
-            for (int line = 0; line < order.Length; line++)
-            {
-                int row = order[line];
-                float y = 79 + 65 * line;
-                string action = book.stages[4].recordLabels[row].Split('·')[1].Trim();
-                ui.Label(board.transform, (line + 1).ToString(), 44, y, 40, 40, 17, Gold, MiddleCenter, true, ui.Mono);
-                ui.Label(board.transform, ((char)('A' + row)).ToString(), 92, y, 32, 40, 19, Gold, MiddleCenter, true, ui.Mono);
-                ui.Label(board.transform, book.roles[row], 127, y, 106, 40, 15, Paper, MiddleCenter, true);
-                ui.Label(board.transform, action, 234, y, 136, 40, 17, Paper, MiddleCenter, true);
-            }
+            var plate = book.Source("procedure");
+            ui.Label(board.transform, plate.label, 30, 24, 356, 40, 21, Gold, MiddleCenter, true);
+            ui.Label(board.transform, "주 모터", 235, 74, 76, 32, 14, Gold, MiddleCenter, true);
+            ui.Label(board.transform, "보조 모터", 310, 74, 76, 32, 14, Hex(0xb5d6ed), MiddleCenter, true);
+            string[] rows = plate.text.Split('\n');
+            for (int i = 0; i < rows.Length; ++i)
+                ui.Label(board.transform, rows[i].Split('　')[0], 27, 119 + i * 82, 205, 40,
+                    17, Paper, MiddleCenter, true);
             Box(paper, 44, 548, 760, 1, Line);
             summary = ui.Label(paper, "", 48, 553, 752, 91, 20, Paper, MiddleCenter);
             summary.name = "NoteText";
@@ -87,6 +88,7 @@ namespace PhantomThief
 
         public void Observe(Evidence note)
         {
+            footage.SetActive(note.id == "video");
             seal.SetActive(note.id == "seal");
             board.SetActive(note.id == "procedure");
             caption.text = note.label;

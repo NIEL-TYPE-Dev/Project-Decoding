@@ -1,14 +1,14 @@
-# Project Decoding v1.0.1 개발 및 검증 기록
+# Project Decoding v1.1.0 개발 및 검증 기록
 
-2026-12-21 · [Notion 기획서 v0.14](https://app.notion.com/p/43da373d62b381c7a553da12b922ac2e) · Windows x64
+2026-12-22 · [Notion 기획서 v0.15](https://app.notion.com/p/43da373d62b381c7a553da12b922ac2e) · Windows x64
 
 ## Unity에서 실행하기
 
 Unity 6000.7.1f1 LTS에서 이 저장소의 루트를 엽니다. Project 창에서 [Assets/PhantomThief/Scenes/Museum.unity](../../Assets/PhantomThief/Scenes/Museum.unity)를 더블클릭한 다음 **Play**를 누릅니다. Game 창에서 **해독 훈련** 또는 Enter로 지붕 위에서 연습을 시작합니다. **바로 잠입**을 선택하면 정문으로 갑니다. Inspector에서 추가로 배치하거나 연결할 항목은 없습니다.
 
-- 기존 전용 씬과 카메라, Museum 오브젝트를 유지했습니다. 데이터 에셋의 GUID를 유지해 `MuseumGame.stageData`가 [Stages-v0.13.json](../../Assets/PhantomThief/Data/Stages-v0.13.json)을 참조합니다. 기획서 05절에 따라 v0.13의 다섯 잠금과 정답을 유지하고, 훈련과 수첩이 같은 `guide.example`과 `guide.result`를 사용합니다. 이전 버전의 `guide.trigger`는 사용하지 않습니다.
+- 기존 씬과 카메라, Museum 오브젝트를 유지했습니다. 데이터 에셋의 GUID를 유지해 `MuseumGame.stageData`가 [Stages-v0.15.json](../../Assets/PhantomThief/Data/Stages-v0.15.json)을 참조합니다. 이전 버전의 카드 ID와 표식 30장, 정답 조합과 암호 5개를 유지했습니다. 훈련과 수첩은 같은 `guide.example`과 `guide.result`를 사용합니다.
 - 에디터 리비전은 `d6f3d73be958`입니다. Built-in Render Pipeline 2D, uGUI 2.7.0, Input System 6.7.0과 Windows x64 Mono를 사용합니다. 한글은 시스템 글꼴에 의존합니다.
-- 게임 버전은 1.0.1입니다. Unity의 `PlayerSettings.bundleVersion`에서 빌드 경로를 정하고, 예고장 오른쪽 아래에 `Application.version`을 표시합니다. `Builds/v1.0.1/Test/`는 개발 빌드, `Builds/v1.0.1/Windows/`는 배포 빌드입니다. 배포용 ZIP은 `Builds/PhantomThief-v1.0.1-Windows-x64.zip`입니다. 빌드와 ZIP은 Git에서 제외합니다.
+- Unity의 `PlayerSettings.bundleVersion`에서 빌드 경로를 정하고, 예고장 오른쪽 아래에 `Application.version`을 표시합니다. `Builds/v1.1.0/Test/`는 개발 빌드, `Builds/v1.1.0/Windows/`는 배포 빌드입니다. 배포용 ZIP은 `Builds/PhantomThief-v1.1.0-Windows-x64.zip`입니다. 빌드와 ZIP은 Git에서 제외합니다.
 
 ## 구현 내역
 
@@ -16,11 +16,11 @@ Unity 6000.7.1f1 LTS에서 이 저장소의 루트를 엽니다. Project 창에�
 
 | 파일 | 구현한 기능 |
 | --- | --- |
-| `Data/Stages-v0.13.json`, `Scripts/Model/StageBook.cs` | 다섯 잠금의 기록 30장, 자료 10건, 탐색 대상 8곳과 스테이지별 항목명을 읽습니다. 그림의 좌표와 다각형, 수첩 기록 여부도 검사합니다. |
+| `Data/Stages-v0.15.json`, `Scripts/Model/StageBook.cs` | 다섯 사건의 기록 30장, 힌트 15개, 작전 자료 2건과 탐색 대상 12곳을 읽습니다. 힌트에 필요한 자료가 해당 시점에 접근 가능한지 검사합니다. |
 | `Scripts/Model/TrainingSession.cs`, `Scripts/UI/TrainingView.cs` | 예고장과 정문 사이에 선택형 훈련 패널을 연결했습니다. 한 자리 입력, 첫 쌍 강조, 빗금, 두 단계의 오답 힌트와 자물쇠 열림을 처리합니다. |
 | `Scripts/Model/GameSession.cs` | 도전 중인 잠금과 현재 보고 있는 장소를 구별합니다. 직접 읽은 자료만 보관합니다. 재방문은 진행 상태를 보존하고, 재시도와 새 게임은 각기 다른 범위를 초기화합니다. |
-| `Scripts/MuseumGame.cs`, `Scripts/UI/PuzzleView.cs`, `StoryView.cs` | 도입, 훈련, 조사, 해독, 결과, 엔딩 패널을 전환합니다. 훈련에서는 숫자와 Backspace, Enter를 받습니다. 본편에서는 해독할 때만 숫자, 방향키와 Backspace가 작동합니다. 마지막 잠금이 열리면 2.4초 후 엔딩을 표시합니다. |
-| `Scripts/UI/MuseumOverlay.cs`, `Notebook.cs`, `FieldGuide.cs`, `MuseumUI.cs` | 개별 자료 열람, 수첩 두 탭, 수첩에서 직접 여는 매뉴얼, 이전 장소 목록과 배경 입력 차단을 구현했습니다. |
+| `Scripts/MuseumGame.cs`, `Scripts/UI/PuzzleView.cs`, `StoryView.cs` | 조사할 때는 기획서 독백을, 잠금 해제 후에는 사건 제목과 새 독백을 표시합니다. 이전 장소에 돌아가도 성공 대사는 반복되지 않습니다. 천창을 열면 2.4초 후 지붕 위의 괴도와 빈 받침대를 보여 줍니다. |
+| `Scripts/UI/MuseumOverlay.cs`, `Notebook.cs`, `FieldGuide.cs`, `MuseumUI.cs` | 조사 수첩에는 직접 읽은 순서로 다섯 건씩 표시합니다. 힌트, 자료, 매뉴얼, 이전 장소 목록이 열리면 뒤쪽 입력을 차단합니다. |
 | `Scripts/UI/ExplorationView.cs`, `ExploreRegion.cs` | 416×294 그림과 클릭 영역을 같은 비율로 확대합니다. 지침서·장부·밀랍에는 다각형을 적용했습니다. 클릭 또는 Tab·Enter로 한 물건만 열고 Esc로 상세 → 탐색 → 조사 순으로 닫습니다. |
 | `Scripts/UI/RecordCard.cs`, `MarkGrid.cs` | 조사할 때 기록 선택과 소거 표시를 구분합니다. 해독할 때는 현재 자리의 표식만 표시합니다. 숫자별로 빗금을 그을 수 있으며 현재 자리만 지울 수 있습니다. 계산 결과는 자동으로 표시하지 않습니다. |
 | `Scripts/Art/DeviceArt.cs` | 연습 자물쇠의 잠김과 열림, 당직 창구, 보안 데스크, 밀랍과 천창을 그립니다. 루비 획득 후 다시 보는 금고와 케이스는 비어 있습니다. |
@@ -39,16 +39,46 @@ Unity 6000.7.1f1 LTS에서 이 저장소의 루트를 엽니다. Project 창에�
 ## 스테이지별 추리
 
 1. 정문에서 관장이 적어 둔 승인 창구와 마감 표시판의 서명 간격, 열쇠 인계 규정을 대조합니다.
-2. 보물방의 모니터 왼쪽에는 출입 로그가, 오른쪽에는 복도 CCTV가 있습니다. 두 자료에서 시간 간격과 서명 순서를 각각 확인합니다.
-3. 보물 금고에서는 밀랍과 카드의 도장 모양과 개수를 맞춥니다. 밀랍은 확대할 수 있고, 수첩에는 기록되지 않습니다.
-4. 케이스에서는 인계 시각보다 빠른 승인서를 걸러 내고 인계서와 수령증의 번호를 비교합니다. 탐색 버튼은 없습니다.
-5. 천창에서는 절차판의 순서와 반출 시각을 대조합니다. 절차판은 A → C → B 순서로 읽고, 카드는 어떤 순서로든 고를 수 있습니다.
+2. 보물방에서는 출입 로그의 지연 경고 기준과 CCTV 정지 화면의 빈 서명란으로 사건의 순서를 복원합니다.
+3. 금고 문과 확대 그림에는 삼각형과 사각형만 남았습니다. 보안 데스크에서 지침서와 그 옆의 메모를 따로 열어 사라진 인장을 추리합니다.
+4. 케이스의 독백에서는 위조 사실을 숨깁니다. 정문의 공통 규정과 먹지로 작성한 인계 대장을 대조합니다. 탐색 버튼은 없습니다.
+5. 천창에서는 운송 규정, 야간 근무 일지, 포장 기록과 크레인 사양판을 확인합니다. 세 종류의 중량을 비교해 마지막 화물을 찾습니다. 밀랍과 사양판은 수첩에 기록하지 않습니다.
 
-![도장의 모양과 개수를 비교하는 보물 금고](../Images/Vault.png)
+![밀랍이 훼손된 보물 금고](../Images/Vault.png)
 
-![크레인 옆 절차판과 반출 시각이 적힌 카드](../Images/Roof.png)
+![크레인 사양판과 세 종류의 중량 기록](../Images/Roof.png)
+
+## 추리 힌트
+
+기획서 03절의 해금 시안을 적용했습니다. 현재 잠금의 조사 화면에서 **추리 힌트**를 누르면 첫 독백부터 열립니다. 다음 힌트는 직접 선택합니다. 닫으면 조사로 돌아가고, 해독·재방문·결과 화면에서는 열리지 않습니다.
+
+| 장소 | 두 번째 힌트에 필요한 자료 | 세 번째 힌트에 추가로 필요한 자료 |
+| --- | --- | --- |
+| 정문 | 마감 표시판 | 공통 규정 |
+| 보물방 | 출입 로그 | 복도 CCTV |
+| 금고 | 보안 책임자 메모 | 금고 운용 지침과 밀랍 확대 |
+| 케이스 | 인계 대장 | 공통 규정 |
+| 천창 | 운송 규정 | 야간 근무 일지, 포장 관리 기록과 사양판 확대 |
+
+세 번째는 해당 잠금에서 기회를 모두 소진하고 **다시 시도**를 누른 뒤에만 열립니다. 조사 이력은 재도전에 유지하고, 재도전 여부는 다음 잠금에서 초기화합니다. 처음부터 시작하면 모든 이력이 사라집니다. 힌트와 자료 열람 여부는 제출 판정에 관여하지 않습니다.
 
 ## 검증 결과
+
+### v1.1.0 · 기획서 v0.15
+
+고정 검사에서는 다섯 사건의 카드 조합 40개를 대조합니다. 정문과 보물방은 각 네 후보에서 두 후보로, 마지막에는 한 후보로 좁혀집니다. 밀랍만 봤을 때는 네 후보가, 보조 모터의 작동 조건까지 대조하면 두 화물이 남습니다. 마지막 단서까지 적용하면 장소마다 기존 정답 한 묶음만 남습니다.
+
+| 검사 | 확인 범위 |
+| --- | --- |
+| 자료와 힌트 | 탐색 영역 12곳의 중복, 현장 자료 10건의 열람 경로 1,024개, 필요한 자료를 하나씩 빼고 확인한 힌트 해금 조건 |
+| 플레이 | 해독 훈련 완료·생략, 힌트 없이 자료를 모두 읽는 경로와 빈 수첩 경로, 재방문, 실패 후 재도전, 천창 탈출과 새 게임 |
+| 화면 | 수첩 두 쪽 왕복과 마지막 기록, 힌트 배경 입력 차단, CCTV의 빈 서명란, 훼손된 봉인, 사양판과 중량 카드, 잠금 해제 독백과 엔딩 |
+
+첫 자동 플레이는 5단계에서 수첩 뒷장의 버튼이 화면에 반영되기 전에 눌러 실패했습니다. 동일 시드로 재현한 뒤 페이지를 넘긴 다음 프레임에 버튼을 검사하도록 수정했습니다. 최종본은 시드 `1816869346`에서 무작위 10,000판과 에디터 자동 플레이 2회를 통과했습니다.
+
+커밋 대상 파일로 만든 Windows x64 개발·배포 빌드 모두 오류와 경고가 0건입니다. 개발 빌드에서 1280×720과 1920×1080으로 각각 네 경로를 통과하고 화면을 64장씩 캡처했습니다. 기존 Direct3D 12 정보 큐 조회 진단은 개발 빌드 실행 로그에도 남았습니다. 사람에게 단서를 읽고 선택한 이유를 설명하도록 하는 난이도 평가는 진행하지 않았습니다.
+
+### 이전 버전 · v1.0.1
 
 v1.0.1에서는 기록 대조 화면의 안내를 **빗금으로 소거 표시**로 바꿨습니다. 소거 표시는 메모로만 쓰이며 카드 선택과 제출 판정에 영향을 주지 않습니다. Windows 개발 빌드 두 해상도에서 표시와 진행을 확인했습니다.
 
@@ -62,7 +92,7 @@ v1.0.1에서는 기록 대조 화면의 안내를 **빗금으로 소거 표시**
 | 새 게임 | 엔딩에서 초기화한 뒤 매뉴얼을 먼저 읽고 빈 조사 수첩으로 재방문 없이 다시 탈출했습니다. | 통과 |
 | 배포본 | 개발·배포 빌드에서 버전 1.0.1을 확인했습니다. 테스트 코드를 제외한 배포본 ZIP의 169개 파일을 원본과 SHA-256 해시로 대조했습니다. | 통과 |
 
-### 기획서 06의 플레이 체크리스트
+### 이전 버전 · 기획서 v0.14의 플레이 체크리스트
 
 v0.14에서 확인한 기획서 39개 항목의 동작을 유지합니다. v1.0.0에서는 기존 모델 검사와 자동 플레이를 다시 실행하고 예고장의 버전 표시도 확인했습니다.
 
@@ -97,11 +127,11 @@ foreach ($mode in 'Development','Windows') {
 }
 foreach ($height in 720,1080) {
     $width = [int]($height * 16 / 9)
-    $out = Join-Path $PWD.Path "Logs\v101win$height"
+    $out = Join-Path $PWD.Path "Logs\v110win$height"
     New-Item -ItemType Directory -Force -Path $out | Out-Null
-    & '.\Builds\v1.0.1\Test\PhantomThief.exe' -screen-width $width -screen-height $height -screen-fullscreen 0 -museumTest -museumOutput $out -logFile "$out\run.log" | Out-Null
+    & '.\Builds\v1.1.0\Test\PhantomThief.exe' -screen-width $width -screen-height $height -screen-fullscreen 0 -museumTest -museumOutput $out -logFile "$out\run.log" | Out-Null
     if ($LASTEXITCODE -ne 0) { throw "Playthrough failed at $height" }
 }
 ```
 
-`MUSEUM_PLAYTEST`는 개발용 플레이어에만 지정합니다. 로컬 검증 로그는 `Logs/v101win720Build.log`, `Logs/v101release.log`, `Logs/v101win720/run.log`, `Logs/v101win1080/run.log`에 있습니다.
+`MUSEUM_PLAYTEST`는 개발용 플레이어에만 지정합니다. 위 명령의 자동 플레이 로그와 화면 캡처는 `Logs/v110win720/`, `Logs/v110win1080/`에 생성됩니다.

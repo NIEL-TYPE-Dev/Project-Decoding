@@ -10,7 +10,7 @@ namespace PhantomThief
     public static class MuseumBuild
     {
         private const string ScenePath = "Assets/PhantomThief/Scenes/Museum.unity";
-        private const string DataPath = "Assets/PhantomThief/Data/Stages-v0.13.json";
+        private const string DataPath = "Assets/PhantomThief/Data/Stages-v0.15.json";
 
         public static void Development() => Build(true);
         public static void Windows() => Build(false);
