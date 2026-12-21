@@ -17,7 +17,8 @@ namespace PhantomThief
         private readonly Plate[] rules = new Plate[3];
         private readonly Text budget, clock, clockLabel;
         private readonly HatchView hatch;
-        private readonly GameObject timer, mapLabel;
+        private readonly GameObject timer, penalty, mapLabel;
+        private double penaltyUntil;
         private int lastSecond = -1;
         private readonly RecordCard[,] cards = new RecordCard[3, 2];
         private readonly Plate[] bars = new Plate[5];
@@ -55,7 +56,7 @@ namespace PhantomThief
             var icon = Box(book.transform, 23, 14, 19, 22, Night, 3, Gold, 1.5f);
             Box(icon.transform, 4, 1, 1.5f, 20, Gold);
             Box(icon.transform, 9, 6, 6, 2, Gold);
-            ruby = Rect(page, "Ruby", 875, 22, 138, 46).gameObject;
+            ruby = Rect(page, "Ruby", 790, 22, 138, 46).gameObject;
             Box(ruby.transform, 0, 0, 138, 46, Hex(0x381f36), 22, Hex(0x80445e), 1);
             Art(ruby.transform, 6, 1, 44, 44, 12);
             ui.Label(ruby.transform, "루비 보유", 52, -1, 85, 46, 17, Hex(0xffc2ce), MiddleLeft, true);
@@ -63,6 +64,10 @@ namespace PhantomThief
             chances = ui.Label(page, "", 1140, 21, 92, 46, 25, Paper, MiddleRight, true, ui.Mono);
             timer = Box(page, 1044, 19, 188, 51, Hex(0x361f31), 10, Hex(0x9c525b), 1.4f).gameObject;
             timer.name = "EscapeTimer";
+            penalty = ui.Label(timer.transform, $"-{game.Book.submit.penaltySeconds}초", -100, 0, 84, 51,
+                23, Coral, MiddleCenter, true).gameObject;
+            penalty.name = "EscapePenalty";
+            penalty.SetActive(false);
             clockLabel = ui.Label(timer.transform, "", 8, 0, 80, 51, 17, Coral, MiddleCenter, true);
             clock = ui.Label(timer.transform, "", 90, 0, 89, 51, 27, Paper, MiddleCenter, true, ui.Mono);
 
@@ -237,8 +242,16 @@ namespace PhantomThief
             retry.gameObject.SetActive(!open);
         }
 
+        public void ShowPenalty()
+        {
+            penaltyUntil = Time.unscaledTimeAsDouble + 1;
+            penalty.SetActive(true);
+        }
+
         public void ShowTime()
         {
+            if (penalty.activeSelf && (!game.ClockRunning || Time.unscaledTimeAsDouble >= penaltyUntil))
+                penalty.SetActive(false);
             int seconds = (int)Math.Ceiling(game.RemainingSeconds);
             if (lastSecond == seconds) return;
             lastSecond = seconds;

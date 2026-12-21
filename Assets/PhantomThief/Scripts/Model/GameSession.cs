@@ -129,6 +129,7 @@ namespace PhantomThief
         {
             if (!CanEditCard(row, column)) return;
             selected[row] = selected[row] == column ? -1 : column;
+            Feedback = string.Empty;
             Position = 0;
             Array.Clear(marked, 0, marked.Length);
         }
@@ -183,6 +184,7 @@ namespace PhantomThief
         public void Type(char digit)
         {
             if (!Decoding || !HexDigit.IsInput(digit)) return;
+            Feedback = string.Empty;
             digits[Position] = HexDigit.Normalize(digit).ToString();
             SelectDigit(Position + 1);
         }
@@ -211,7 +213,7 @@ namespace PhantomThief
             if (IsTimed)
             {
                 if (!Elapse(Book.submit.penaltySeconds))
-                    Feedback = $"잠금이 풀리지 않습니다.\n남은 시간 {Book.submit.penaltySeconds}초 차감";
+                    Feedback = "잠금이 풀리지 않습니다.";
                 return;
             }
 

@@ -91,6 +91,7 @@ namespace PhantomThief
         {
             if (practice.Solved || (key != '\b' && !HexDigit.IsInput(key))) return;
             practice.Type(key);
+            if (practice.Input.Length > 0) showError = false;
             chimes.Key();
             Refresh();
         }

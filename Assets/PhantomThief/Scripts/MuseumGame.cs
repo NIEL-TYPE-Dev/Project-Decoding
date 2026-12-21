@@ -173,6 +173,8 @@ namespace PhantomThief
             UpdateClock();
             if (!Session.CanSubmit || puzzle.Reading) return;
             Session.Submit();
+            // Only a nonfatal hatch miss leaves the clock running after submission.
+            if (Session.ClockRunning) puzzle.ShowPenalty();
 #if MUSEUM_PLAYTEST || UNITY_EDITOR
             if (Session.IsTimed)
             {

@@ -21,6 +21,7 @@ namespace PhantomThief
             Require(book.submit.escapeSeconds == 50 && book.submit.penaltySeconds == 10, "Escape timer settings");
             CheckTraining(book);
             CheckHexInput(book);
+            CheckMissFeedback(book);
             CheckTemplate(book);
             CheckGeneratedRuns(book);
             CheckRepeatedAnswers(book);
@@ -147,6 +148,12 @@ namespace PhantomThief
                             practice.IsMarked(0, 0) && practice.IsMarked(1, 0) && game.Attempts == 3 &&
                             game.Phase == GamePhase.Training, "Practice retry must preserve marks without penalty");
                     }
+                    practice.Type('G');
+                    Require(practice.Input == "" && practice.Mistakes == 5, "Invalid practice correction");
+                    practice.Type('e');
+                    Require(practice.Input == "E" && !practice.Solved && practice.Mistakes == 5 &&
+                        practice.FirstPairDone && practice.IsMarked(0, 0) && practice.IsMarked(1, 0),
+                        "Practice correction lost guidance progress or counted as a submission");
                     practice.ToggleMark(0, 3);
                     practice.ToggleMark(2, 3);
                     practice.Type('1');
@@ -199,6 +206,55 @@ namespace PhantomThief
                 lockGame.Type(key);
                 Require(practice.Input == "F" && lockGame.Input == "" && lockGame.Position == 0,
                     $"Invalid hex input {key} altered a slot");
+            }
+        }
+
+        private static void CheckMissFeedback(StageBook book)
+        {
+            for (int id = 1; id <= 5; ++id)
+            {
+                var game = AtStage(book, id);
+                if (!game.IsTimed) SelectCorrect(game);
+                Require(game.StartDecode(), $"Cannot test miss feedback at stage {id}");
+                if (game.IsTimed) game.Elapse(2);
+                Submit(game, WrongCode(game.Current));
+                string miss = game.Feedback;
+                if (game.IsTimed)
+                    Require(miss == "잠금이 풀리지 않습니다." && game.RemainingSeconds == 38,
+                        "Hatch feedback must be separate from the time deduction");
+                else Require(!string.IsNullOrEmpty(miss) && game.Attempts == 2, $"Missing miss feedback or penalty at stage {id}");
+
+                game.Type('G');
+                game.Backspace();
+                game.SelectDigit(1);
+                game.Toggle(0, 0);
+                int col = MarkPrinted(game, 0);
+                Require(game.Feedback == miss && game.Input == "" && game.Position == 1,
+                    $"Invalid input, navigation, blocked selection or scratch mark dismissed feedback at stage {id}");
+                game.ClearMarks();
+                Require(!game.IsMarked(0, 1, col) && game.Feedback == miss, $"Clearing marks dismissed feedback at stage {id}");
+
+                char key = id == 2 ? '0' : 'f';
+                game.Type(key);
+                Require(game.Feedback == "" && game.Digit(1) == char.ToUpperInvariant(key).ToString() &&
+                    (game.IsTimed ? game.ClockRunning && game.RemainingSeconds == 38 : game.Attempts == 2),
+                    $"First new digit must dismiss feedback and keep the penalty at stage {id}");
+                if (game.IsTimed) continue;
+
+                game.SelectDigit(0);
+                Submit(game, WrongCode(game.Current));
+                miss = game.Feedback;
+                game.BackToInvestigation();
+                int selected = game.Selected(0);
+                game.ToggleCross(0, 1 - selected);
+                game.Toggle(-1, 0);
+                game.Type('A');
+                Require(!string.IsNullOrEmpty(miss) && game.Feedback == miss && game.IsCrossed(0, 1 - selected) &&
+                    game.Selected(0) == selected && game.Attempts == 1,
+                    $"Cross or ignored edit changed miss feedback at stage {id}");
+                game.Toggle(0, selected);
+                Require(game.Selected(0) == -1 && game.Feedback == "" && game.Attempts == 1,
+                    $"Deselecting a record must dismiss feedback and keep the penalty at stage {id}");
             }
         }
 
@@ -890,13 +946,14 @@ namespace PhantomThief
             Submit(game, puzzle.answer);
             Require(game.Decoding && game.Attempts == 2 && !game.HasRuby, "Wrong sensor with correct code");
             game.BackToInvestigation();
+            Require(!string.IsNullOrEmpty(game.Feedback), "Returning to the records dismissed the wrong sensor message");
             game.Toggle(1, 1);
+            Require(game.Feedback == "" && game.Attempts == 2, "Replacing a sensor must dismiss feedback and keep the penalty");
             game.ToggleCross(1, 0);
             game.StartDecode();
             int marked = MarkPrinted(game, 1);
             string prefix = puzzle.answer.Substring(0, 2);
             Type(game, prefix);
-            string feedback = game.Feedback;
             game.Visit(2);
             game.RotateAppraisal(0);
             Require(!game.IsAway && !game.IsRotated(0), "Travel or rotation while decoding");
@@ -942,7 +999,7 @@ namespace PhantomThief
             game.StartDecode();
             Require(!game.IsAway && game.Current.id == 4 && game.Attempts == 2 && game.IsRotated(1) &&
                 game.Position == 2 && game.Input == prefix && game.IsCrossed(1, 0) && game.IsMarked(1, 0, marked) &&
-                game.Selected(1) == 1 && game.Feedback == feedback, "Return from cart after rotation");
+                game.Selected(1) == 1 && game.Feedback == "", "Return from cart after rotation");
             Require(Snapshot(game.Current) == puzzle, "Revisiting the cart changed the case lock");
             Submit(game, WrongCode(game.Current).Substring(2));
             Submit(game, "7DB3");
