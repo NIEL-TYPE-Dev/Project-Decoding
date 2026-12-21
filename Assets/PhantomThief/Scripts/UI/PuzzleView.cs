@@ -10,18 +10,23 @@ namespace PhantomThief
     {
         public readonly GameObject Root;
         private readonly GameSession game;
-        private readonly Text location, position, chances, quote, sign, status, hint, result, feedback;
+        private readonly Text location, position, chances, quote, sign, status, feedback;
         private readonly Text submitted, outcome, description, nextLabel;
         private readonly DeviceArt device;
         private readonly RecordCard[,] cards = new RecordCard[3, 2];
-        private readonly Text[] chosen = new Text[3], digits = new Text[4];
+        private readonly Text[] digits = new Text[4];
+        private readonly Notebook notebook;
+        private readonly MarkGrid marks;
+        private readonly FieldGuide guide;
+        private readonly GameObject wiring;
+        public bool ShowingGuide => guide.Visible;
         private readonly Plate[] bars = new Plate[5], underlines = new Plate[4];
-        private readonly GameObject records, controls, report, ruby;
+        private readonly GameObject records, report, ruby;
         private readonly Button submit, next, retry;
         private readonly Plate submitPlate;
 
         public PuzzleView(MuseumUI ui, Transform parent, GameSession session, Action<int, int> select,
-            Action submitCode, Action advance, Action retryStage)
+            Action submitCode, Action advance, Action retryStage, Action turn, Action tick)
         {
             game = session;
             var page = Rect(parent, "Puzzle", 0, 0, 1280, 720);
@@ -52,56 +57,45 @@ namespace PhantomThief
             quote = ui.Label(page, "", 63, 390, 386, 96, 20, Paper, MiddleCenter, true);
             quote.lineSpacing = 1.23f;
 
-            records = Rect(page, "Records", 0, 0, 1280, 720).gameObject;
-            var grid = records.transform;
-            Box(grid, 504, 93, 728, 68, Blue, 12, Line, 1.5f);
-            ui.Label(grid, "단서", 528, 93, 62, 66, 18, Gold, MiddleLeft, true);
-            Box(grid, 592, 111, 1.5f, 32, Line);
-            ui.Label(grid, "암호 끝자리", 619, 93, 230, 66, 21, Paper, MiddleLeft, true);
-            for (int i = 0; i < 3; ++i)
-                Box(grid, 1061 + i * 41, 140, 24, 2.5f, Gold, 1);
-            hint = ui.Label(grid, "", 1177, 93, 34, 68, 36, Gold, MiddleCenter, true, ui.Mono);
-
-            string[] keepers = { "박물관장", "보안 책임자", "소장품 관리자" };
-            for (int row = 0; row < 3; row++)
-            {
-                float y = 181 + row * 108;
-                ui.Label(grid, ((char)('A' + row)).ToString(), 504, y + 11, 32, 32, 21, Gold, MiddleLeft, true, ui.Mono);
-                Box(grid, 531, y + 27, 33, 1, Hex(0x806c4e));
-                ui.Label(grid, keepers[row], 504, y + 39, 175, 40, 21, Paper, MiddleLeft, true);
-                for (int col = 0; col < 2; col++)
-                    cards[row, col] = new RecordCard(ui, grid, row, col, select);
-            }
-
-            Box(page, 48, 521, 1184, 1.5f, Line);
-            controls = Rect(page, "Decoder", 0, 0, 1280, 720).gameObject;
-            var panel = controls.transform;
-            ui.Label(panel, "선택한 기록", 48, 537, 240, 37, 18, Muted);
-            ui.Label(panel, "복원 결과", 386, 537, 200, 37, 18, Muted);
-            for (int i = 0; i < 3; i++)
-            {
-                chosen[i] = ui.Label(panel, "", 42 + 100 * i, 582, 76, 74, 25, Paper, MiddleCenter, true, ui.Mono);
-                if (i == 2) continue;
-                int cx = 130 + 100 * i;
-                Box(panel, cx - 9, 610, 18, 18, Night, 9, Muted, 1.5f);
-                Stroke(panel, cx, 619, 15, 0, Muted, 1.5f);
-                Stroke(panel, cx, 619, 15, 90, Muted, 1.5f);
-            }
-            ui.Label(panel, "=", 326, 582, 39, 74, 25, Muted, MiddleCenter, true, ui.Mono);
-            Box(panel, 386, 582, 200, 74, Blue, 12, Line, 1.5f);
-            result = ui.Label(panel, "", 386, 582, 200, 74, 36, Paper, MiddleCenter, true, ui.Mono);
-            Box(panel, 635, 551, 1.5f, 112, Line);
-            ui.Label(panel, "네 자리 암호 입력", 690, 537, 270, 37, 18, Muted);
-            Box(panel, 690, 582, 280, 74, Hex(0x14233a), 12, Hex(0x516985), 1.5f);
+            wiring = Rect(page, "Circuit labels", 48, 93, 416, 294).gameObject;
             for (int i = 0; i < 4; i++)
             {
-                digits[i] = ui.Label(panel, "", 718 + i * 56, 581, 56, 65, 36, Paper, MiddleCenter, true, ui.Mono);
-                underlines[i] = Box(panel, 728 + i * 56, 636, 36, 2.5f, Muted, 1);
+                bool west = i % 2 == 0;
+                string name = (west ? "서쪽" : "동쪽") + (i < 2 ? " 점검" : " 승인");
+                ui.Label(wiring.transform, name, (west ? 84 : 332) - 56, (i < 2 ? 76 : 234) - 17,
+                    112, 32, 16, Paper, MiddleCenter, true);
             }
-            submit = ui.ActionButton(panel, "Submit", "암호 제출", 990, 582, 242, 74, submitCode, out submitted);
+
+            records = Rect(page, "Records", 0, 0, 1280, 720).gameObject;
+            var grid = records.transform;
+            ui.Label(grid, "기록 대조", 504, 84, 190, 39, 23, Paper, MiddleLeft, true);
+            ui.Label(grid, "각 행에서 한 장씩 선택   ·   오른쪽 빗금으로 의심 표시", 685, 85, 547, 36,
+                16, Muted, MiddleRight);
+            for (int row = 0; row < 3; row++)
+            {
+                float y = 131 + row * 75;
+                ui.Label(grid, ((char)('A' + row)).ToString(), 504, y, 29, 62, 21, Gold, MiddleLeft, true, ui.Mono);
+                ui.Label(grid, game.Book.roles[row], 532, y - 1, 148, 62, 19, Paper, MiddleLeft, true);
+                for (int col = 0; col < 2; col++)
+                    cards[row, col] = new RecordCard(ui, grid, game, row, col, select, tick);
+            }
+            marks = new MarkGrid(ui, grid, game, tick);
+            notebook = new Notebook(ui, grid, game, turn);
+
+            ui.Label(grid, "점이 1개 또는 3개인 열의 숫자만 더하세요.", 665, 515, 452, 43, 18, Paper, MiddleLeft, true);
+            var help = Box(grid, 1114, 517, 118, 41, Hex(0x1e304b), 9, Hex(0x627796), 1);
+            Clickable(help, "Rules", () => { guide.Open(); turn(); });
+            ui.Label(help.transform, "해독법  ?", 0, -1, 118, 41, 17, Gold, MiddleCenter, true);
+            for (int i = 0; i < 4; i++)
+            {
+                float x = 665 + i * 76;
+                Box(grid, x, 573, 63, 72, Hex(0x14233a), 10, Hex(0x516985), 1.5f);
+                digits[i] = ui.Label(grid, "", x, 572, 63, 63, 36, Paper, MiddleCenter, true, ui.Mono);
+                underlines[i] = Box(grid, x + 14, 628, 35, 2.5f, Muted, 1);
+            }
+            submit = ui.ActionButton(grid, "Submit", "기록과 암호 제출", 980, 573, 252, 72, submitCode, out submitted);
             submitPlate = (Plate)submit.targetGraphic;
-            ui.Label(panel, "세 사람의 기록을 한 장씩 고르고 끝자리를 단서와 비교하세요.", 48, 667, 552, 34, 16, Muted);
-            feedback = ui.Label(panel, "", 690, 667, 542, 34, 16, Muted);
+            feedback = ui.Label(grid, "", 665, 654, 567, 38, 16, Muted);
 
             // The outcome occupies the card area so advancing cannot double as submitting.
             report = Rect(page, "Outcome", 0, 0, 1280, 720).gameObject;
@@ -115,6 +109,7 @@ namespace PhantomThief
             description.lineSpacing = 1.27f;
             next = ui.ActionButton(summary, "Next", "", 743, 366, 250, 68, advance, out nextLabel);
             retry = ui.ActionButton(summary, "Retry", "다시 시도", 743, 366, 250, 68, retryStage, out _);
+            Box(summary, 48, 521, 1184, 1.5f, Line);
             ui.Label(summary, "잠금 해제", 48, 564, 135, 46, 18, Gold, MiddleLeft, true);
             for (int i = 0; i < 5; ++i)
                 ui.Label(summary, (i + 1).ToString("D2"), 256 + 204 * i, 564, 80, 46, 21, Muted, MiddleCenter, true, ui.Mono);
@@ -127,6 +122,7 @@ namespace PhantomThief
                 cleared[i] = Rect(summary, "Cleared", 296 + i * 204, 641, 0, 0).gameObject;
                 Diamond(cleared[i].transform, 0, 0, 16, Gold);
             }
+            guide = new FieldGuide(ui, page, records, turn);
         }
 
         private readonly Plate progress;
@@ -156,22 +152,20 @@ namespace PhantomThief
             sign.text = stage.id == 1 ? "박물관" : stage.id == 2 ? "보물방" : "";
             quote.text = BalancedLines(stage.line, 20);
             records.SetActive(playing);
-            controls.SetActive(playing);
+            wiring.SetActive(!open && Array.IndexOf(stage.visible, "circuit") >= 0);
             report.SetActive(!playing);
-            hint.text = stage.hint;
-            for (int row = 0; row < 3; row++)
-            for (int col = 0; col < 2; col++)
+            if (playing)
             {
-                cards[row, col].Enable(playing);
-                cards[row, col].SetValue(stage.Card(row, col));
+                notebook.Refresh();
+                ShowSelection();
+                return;
             }
-            ShowSelection();
-            ShowInput();
-            if (playing) return;
             outcome.text = open ? (stage.id == 4 ? "루비 획득" : "잠금 해제 성공") : game.Feedback;
             outcome.color = open ? Gold : Coral;
-            description.text = open ? BalancedLines(stage.action, 31) :
+            description.text = open ? stage.action.Replace(". ", ".\n") :
                 "제출 기회를 모두 사용했습니다.\n이곳에서 다시 시도할 수 있습니다.";
+            description.fontSize = 20;
+            while (description.preferredWidth > 664 && description.fontSize > 16) description.fontSize--;
             next.gameObject.SetActive(open && stage.id < 5);
             nextLabel.text = stage.nextLabel;
             retry.gameObject.SetActive(!open);
@@ -183,14 +177,9 @@ namespace PhantomThief
 
         public void ShowSelection()
         {
-            for (int row = 0; row < 3; row++)
-            {
-                int selected = game.Selected(row);
-                for (int col = 0; col < 2; col++) cards[row, col].Highlight(selected == col);
-                chosen[row].text = selected < 0 ? "—" : game.Current.Card(row, selected);
-                chosen[row].color = selected < 0 ? Muted : Paper;
-            }
-            result.text = game.Result.Length == 0 ? "—" : game.Result;
+            foreach (var card in cards) card.Refresh();
+            marks.Refresh();
+            ShowInput();
         }
 
         public void ShowInput()
@@ -206,7 +195,7 @@ namespace PhantomThief
             submitted.color = ready ? Ink : Hex(0x9cacc3);
             submitPlate.Style(ready ? Gold : Hex(0x293951), 11, ready ? Hex(0xffe7b9) : Line, 1, ready ? .09f : 0);
             bool wrong = game.Feedback.Length != 0 && code.Length == 0;
-            feedback.text = wrong ? game.Feedback : "키보드로 숫자 입력   ·   Backspace로 한 자리 삭제";
+            feedback.text = wrong ? game.Feedback : "키보드로 네 자리 입력   ·   Backspace로 한 자리 삭제";
             feedback.color = wrong ? Coral : Muted;
         }
 

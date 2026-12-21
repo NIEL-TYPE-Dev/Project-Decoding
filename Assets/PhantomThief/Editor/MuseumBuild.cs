@@ -10,12 +10,21 @@ namespace PhantomThief
     public static class MuseumBuild
     {
         private const string ScenePath = "Assets/PhantomThief/Scenes/Museum.unity";
-        private const string DataPath = "Assets/PhantomThief/Data/Stages.json";
+        private const string DataPath = "Assets/PhantomThief/Data/Stages-v0.9.json";
 
         public static void Development() => Build(true);
         public static void Windows() => Build(false);
 
-        private static void Build(bool development)
+        // Batch entry point without -quit. The test driver exits after the second run.
+        public static void PlayMode()
+        {
+            if (!Application.isBatchMode || Array.IndexOf(Environment.GetCommandLineArgs(), "-museumTest") < 0)
+                throw new InvalidOperationException("PlayMode requires -batchmode -museumTest.");
+            OpenMuseum();
+            EditorApplication.delayCall += EditorApplication.EnterPlaymode;
+        }
+
+        private static void OpenMuseum()
         {
             ModelTests.Run();
             var scenes = EditorBuildSettings.scenes;
@@ -26,7 +35,12 @@ namespace PhantomThief
             if (!game || game.gameObject.scene != scene || !Camera.main ||
                 new SerializedObject(game).FindProperty("stageData").objectReferenceValue != AssetDatabase.LoadAssetAtPath<TextAsset>(DataPath))
                 throw new InvalidOperationException("Museum or its stage data reference is missing.");
-            string folder = development ? "Builds/Test" : "Builds/Windows";
+        }
+
+        private static void Build(bool development)
+        {
+            OpenMuseum();
+            string folder = development ? "Builds/v0.9/Test" : "Builds/v0.9/Windows";
             Directory.CreateDirectory(folder);
             var report = BuildPipeline.BuildPlayer(new BuildPlayerOptions
             {

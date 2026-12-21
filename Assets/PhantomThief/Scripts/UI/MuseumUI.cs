@@ -69,6 +69,25 @@ namespace PhantomThief
             return label;
         }
 
+        // Wrap Korean at spaces, measuring with the typeface actually available on this PC.
+        public static void SetWrapped(Text label, string content)
+        {
+            float width = label.rectTransform.rect.width - 5;
+            string lines = "", line = "";
+            foreach (string word in content.Split(' '))
+            {
+                string candidate = line.Length == 0 ? word : line + " " + word;
+                label.text = candidate;
+                if (line.Length > 0 && label.preferredWidth > width)
+                {
+                    lines += line + "\n";
+                    line = word;
+                }
+                else line = candidate;
+            }
+            label.text = lines + line;
+        }
+
         public static Button Clickable(Plate surface, string name, Action click)
         {
             surface.name = name;

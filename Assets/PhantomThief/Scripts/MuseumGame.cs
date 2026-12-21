@@ -44,7 +44,8 @@ namespace PhantomThief
             intro = new StoryView(ui, root, false, () => { Session.StartGame(); ShowPage(); });
             ending = new StoryView(ui, root, true, () => { Session.Restart(); ShowPage(); });
             puzzle = new PuzzleView(ui, root, Session, Select, Submit,
-                () => { Session.Next(); ShowPage(); }, () => { Session.Retry(); ShowPage(); });
+                () => { Session.Next(); ShowPage(); }, () => { Session.Retry(); ShowPage(); },
+                chimes.Turn, chimes.Key);
             ShowPage(false);
         }
 
@@ -74,7 +75,7 @@ namespace PhantomThief
 
         private void Key(char character)
         {
-            if (Session.Phase != GamePhase.Playing) return;
+            if (Session.Phase != GamePhase.Playing || puzzle.ShowingGuide) return;
             string before = Session.Input;
             if (character == '\b') Session.Backspace();
             else Session.Type(character);

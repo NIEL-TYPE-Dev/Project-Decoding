@@ -4,6 +4,7 @@ using UnityEngine.UI;
 namespace PhantomThief
 {
     // A single mesh for the rounded fill, subtle bevel and outline. Also used as a stencil.
+    [RequireComponent(typeof(CanvasRenderer))]
     public sealed class Plate : MaskableGraphic
     {
         private float radius;
