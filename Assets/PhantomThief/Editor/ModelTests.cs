@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using UnityEditor;
 using UnityEngine;
@@ -10,13 +11,16 @@ namespace PhantomThief
         [MenuItem("Phantom Thief/Run Model Tests")]
         public static void Run()
         {
-            var asset = AssetDatabase.LoadAssetAtPath<TextAsset>("Assets/PhantomThief/Data/Stages-v0.9.json");
-            Require(asset != null, "Missing v0.9 stage data");
+            var asset = AssetDatabase.LoadAssetAtPath<TextAsset>("Assets/PhantomThief/Data/Stages-v0.13.json");
+            Require(asset != null, "Missing v0.13 stage data");
             var book = StageBook.Parse(asset.text);
             CheckRecords(book);
+            CheckExploration(book);
             CheckNoteRoutes(book);
+            CheckEmptyNotebook(book);
+            CheckGuideAndEditing(new GameSession(book));
             CheckProgression(new GameSession(book));
-            Debug.Log("Phantom Thief model passed: 40 combinations, 8 inspection paths, 5 locks, notes, retries, ending and restart.");
+            Debug.Log("Phantom Thief model passed: 40 combinations, 64 inspection paths, 8 exploration targets, 5 locks, travel, guide, input, retries, ending and restart.");
         }
 
         private static void CheckRecords(StageBook book)
@@ -27,38 +31,28 @@ namespace PhantomThief
             for (int col = 0; col < 4; col++)
                 Require(book.stages[0].Card(row, 0).HasDot(0, col) == (firstGroup[row][col] == '1'), "First mark order");
 
-            // Spec counts for each clue alone, each pair, then all three.
-            int[][] counts =
-            {
-                new[] { 4, 4, 6, 2, 3, 3, 1 },
-                new[] { 4, 4, 6, 2, 3, 3, 1 },
-                new[] { 3, 6, 6, 2, 2, 4, 1 },
-                new[] { 4, 4, 6, 2, 3, 3, 1 },
-                new[] { 4, 3, 4, 2, 2, 2, 1 }
-            };
             foreach (var stage in book.stages)
             {
-                int[] actual = new int[7];
+                int winners = 0;
+                var codes = new HashSet<string>();
                 for (int i = 0; i < 8; i++)
                 {
                     var a = stage.Card(0, i / 4);
                     var b = stage.Card(1, i / 2 % 2);
                     var c = stage.Card(2, i % 2);
                     string code = ReadMarks(book, a, b, c);
-                    var (x, y, z) = Clues(stage.id, Fields(a), Fields(b), Fields(c));
-                    bool[] matches = { x, y, z, x && y, x && z, y && z, x && y && z };
-                    for (int k = 0; k < matches.Length; k++)
-                        if (matches[k]) actual[k]++;
-                    if (!x || !y || !z) continue;
+                    Require(codes.Add(code), $"Duplicate code in stage {stage.id}");
+                    if (!MatchesClues(stage.id, Fields(a), Fields(b), Fields(c))) continue;
 
+                    winners++;
                     Require(stage.correctCards.SequenceEqual(new[] { a.id, b.id, c.id }) &&
                             code == stage.answer && code == answers[stage.id - 1], $"Stage {stage.id} solution mismatch");
                 }
-                Require(actual.SequenceEqual(counts[stage.id - 1]), $"Stage {stage.id} clue intersections");
+                Require(winners == 1, $"Stage {stage.id} has {winners} solutions");
             }
         }
 
-        // The answer calculation only runs in the editor. Check the visible dots against the stored mark values.
+        // The answer calculation only runs in the editor. Check the visible numerals against the stored mark values.
         private static string ReadMarks(StageBook book, RecordCardData a, RecordCardData b, RecordCardData c)
         {
             string code = "";
@@ -67,8 +61,8 @@ namespace PhantomThief
                 int digit = 0;
                 for (int j = 0; j < 4; j++)
                 {
-                    int dots = (a.HasDot(g, j) ? 1 : 0) + (b.HasDot(g, j) ? 1 : 0) + (c.HasDot(g, j) ? 1 : 0);
-                    if (dots == 1 || dots == 3) digit += book.weights[j];
+                    int occurrences = (a.HasDot(g, j) ? 1 : 0) + (b.HasDot(g, j) ? 1 : 0) + (c.HasDot(g, j) ? 1 : 0);
+                    if (occurrences == 1 || occurrences == 3) digit += book.weights[j];
                 }
                 Require(digit <= 9 && digit == (a.marks[g] ^ b.marks[g] ^ c.marks[g]),
                     $"Invalid digit {g + 1} of {a.id}, {b.id}, {c.id}");
@@ -86,53 +80,170 @@ namespace PhantomThief
         }
 
         // Recreate the clues using only player-visible card data, never the solution IDs.
-        private static (bool, bool, bool) Clues(int id, string[] a, string[] b, string[] c)
+        private static bool MatchesClues(int id, string[] a, string[] b, string[] c)
         {
-            if (id == 4)
-                return (b[1] == c[0], a[0] == b[0], Minutes(c[1]) < Minutes(a[1]));
-
-            int ta = Minutes(a[0]), tb = Minutes(b[0]), tc = Minutes(c[0]);
             switch (id)
             {
-                case 1: return (a[1] == b[1], tc - tb == 2, ta > tc);
-                case 2: return (ta - tb == 2, Math.Abs(ta - tc) == 4, tb < tc);
-                case 3: return (new[] { a, b, c }.Count(card => card[2] == "삼각") == 2,
-                    a[1] != b[1], Math.Abs(tb - tc) <= 5);
-                case 5: return (tc < tb && tb < ta, new[] { a, b, c }.Count(card => card[1] == "별") == 1, a[2] == c[2]);
+                case 1:
+                    return a[1] == b[1] && Minutes(c[0]) - Minutes(b[0]) == 2 && Minutes(a[0]) > Minutes(c[0]);
+                case 2:
+                    return Minutes(a[0]) - Minutes(b[0]) == 2 && Math.Abs(Minutes(a[0]) - Minutes(c[0])) == 4 &&
+                           Minutes(b[0]) < Minutes(c[0]);
+                case 3:
+                    var stamps = new[] { a[0], b[0], c[0] };
+                    return stamps.Count(s => s == "△ 삼각형") == 2 && stamps.Count(s => s == "□ 사각형") == 1;
+                case 4:
+                    return Minutes(c[1]) < Minutes(a[0]) && b[0] == c[0];
+                case 5:
+                    return Minutes(a[0]) < Minutes(c[0]) && Minutes(c[0]) < Minutes(b[0]);
                 default: throw new ArgumentOutOfRangeException(nameof(id));
             }
         }
 
+        private static void CheckExploration(StageBook book)
+        {
+            var rules = book.exploration;
+            Require(rules.objects.Length == 8 && rules.objects.Count(o => o.save) == 6 &&
+                    rules.availableOnRevisit.SequenceEqual(new[] { 1, 2 }), "Exploration mapping");
+            Require(book.stages.Select(s => s.exploreArt ?? "").SequenceEqual(
+                new[] { "booth.svg", "desk.svg", "vault.svg", "", "roof.svg" }), "Exploration art");
+            var targets = rules.objects.ToDictionary(o => o.id);
+            foreach (var item in rules.objects)
+            {
+                var r = item.rect;
+                Require(item.Contains(r[0] + r[2] / 2f, r[1] + r[3] / 2f) &&
+                        !item.Contains(r[0] - .1f, r[1]) && !item.Contains(r[0], r[1] + r[3]) &&
+                        !item.Contains(0, 0), $"Bounds of {item.id}");
+            }
+            Require(targets["desk"].Contains(132.9f, 110) && !targets["desk"].Contains(133, 110) &&
+                    !targets["video"].Contains(132.9f, 110) && targets["video"].Contains(133, 110),
+                "Monitor halves must be separate");
+            Require(!targets["vaultPolicy"].Contains(34, 180) && targets["vaultPolicy"].Contains(53, 180) &&
+                    !targets["caseLedger"].Contains(390, 180) && targets["caseLedger"].Contains(390, 270) &&
+                    !targets["seal"].Contains(241, 88) && targets["seal"].Contains(312, 92),
+                "Polygon outlines must clip their bounding boxes");
+        }
+
         private static void CheckNoteRoutes(StageBook book)
         {
-            Require(book.startingNotes.SequenceEqual(new[] { "gateNote", "route" }) &&
-                book.stages.Select(s => string.Join(",", s.inspect)).SequenceEqual(new[] { "shift,keyRule", "desk", "", "", "" }) &&
-                book.stages.Select(s => string.Join(",", s.visible)).SequenceEqual(new[] { "", "", "seal", "", "circuit" }) &&
-                book.stages.Select(s => string.Join(",", s.notes)).SequenceEqual(
-                    new[] { "gateNote", "", "vaultPolicy", "keyRule,caseLedger", "route" }), "Source placement");
-            for (int path = 0; path < 8; path++)
+            Require(book.briefing.SequenceEqual(new[] { "gateNote", "manual" }) &&
+                book.stages.Select(s => string.Join(",", s.inspect)).SequenceEqual(
+                    new[] { "shift,keyRule", "desk,video,vaultPolicy,caseLedger", "", "", "" }) &&
+                book.stages.Select(s => string.Join(",", s.visible)).SequenceEqual(new[] { "", "", "seal", "", "procedure" }) &&
+                book.stages.Select(s => string.Join(",", s.references)).SequenceEqual(
+                    new[] { "gateNote", "", "vaultPolicy", "keyRule,caseLedger", "" }), "Source placement");
+
+            var sources = book.stages.SelectMany(s => s.inspect).ToArray();
+            for (int path = 0; path < (1 << sources.Length); path++)
             {
                 var game = new GameSession(book);
                 game.StartGame();
-                int bit = 0;
+                var opened = sources.Where((id, bit) => (path & (1 << bit)) != 0).ToArray();
                 foreach (var stage in book.stages)
                 {
-                    Require(stage.notes.All(game.Notes.Contains), $"Missing notes at stage {stage.id} on path {path}");
-                    foreach (var id in stage.inspect)
+                    Require(game.Current == stage && game.Notes.SequenceEqual(opened.Where(id => book.Source(id).stage < stage.id)),
+                        $"Unexpected notes entering stage {stage.id} on path {path}");
+                    Require(game.CanExplore == (stage.id != 4), $"Explore stage {stage.id}");
+                    foreach (string id in stage.visible) game.Inspect(id);
+                    foreach (string id in stage.inspect.Where(opened.Contains))
                     {
-                        if ((path & (1 << bit++)) == 0) continue;
                         game.Inspect(id);
                         game.Inspect(id);
-                        Require(game.Notes.Count(saved => saved == id) == 1, "Inspect must save a note once");
+                    }
+                    Require(game.Notes.SequenceEqual(opened.Where(id => book.Source(id).stage <= stage.id)),
+                        $"Unexpected inspection notes at stage {stage.id} on path {path}");
+
+                    // On the last lock, recover every skipped item by visiting its original location.
+                    if (stage.id == 5)
+                    {
+                        foreach (string id in sources.Except(opened))
+                        {
+                            game.Visit(book.Source(id).stage);
+                            int oldCount = game.Notes.Count;
+                            game.Inspect(id);
+                            game.Inspect(id);
+                            Require(game.Notes.Count == oldCount + 1 && game.Notes.Last() == id, $"Revisit {id}");
+                        }
+                        game.ReturnToLock();
+                        Require(game.Notes.Count == sources.Length && sources.All(game.Notes.Contains), $"Missing note on path {path}");
                     }
                     SelectCorrect(game);
+                    Require(game.StartDecode() == (stage.id == 1), "Show manual on first decode only");
                     Submit(game, stage.answer);
-                    Require(game.Phase == GamePhase.Unlocked && stage.saveOnExit.All(game.Notes.Contains), "Automatic notes");
+                    Require(game.Phase == GamePhase.Unlocked, $"Stage {stage.id} path {path}");
                     game.Next();
                 }
-                Require(game.Notes.Distinct().Count() == game.Notes.Count &&
-                    game.Notes.Count == 5 + (path & 1) + (path >> 2), $"Unexpected notes on path {path}");
             }
+        }
+
+        // Revisit nothing. Select the last lock's cards in all six orders while
+        // the underlying shipment procedure stays A → C → B.
+        private static void CheckEmptyNotebook(StageBook book)
+        {
+            foreach (string order in new[] { "ABC", "ACB", "BAC", "BCA", "CAB", "CBA" })
+            {
+                var game = new GameSession(book);
+                game.StartGame();
+                foreach (var stage in book.stages)
+                {
+                    foreach (var id in stage.visible) game.Inspect(id);
+                    foreach (char role in stage.id == 5 ? order : "ABC")
+                    {
+                        int row = role - 'A';
+                        game.Toggle(row, stage.correctCards[row][1] - '1');
+                    }
+                    game.StartDecode();
+                    Require(!game.CanExplore && game.Decoding, "Exploring while decoding");
+                    Submit(game, stage.answer);
+                    Require(game.Phase == GamePhase.Unlocked && !game.CanExplore && game.Notes.Count == 0,
+                        $"Unassisted clear of stage {stage.id} with order {order}");
+                    game.Next();
+                }
+                game.FinishEscape();
+                Require(game.Phase == GamePhase.Ending && game.HasRuby && !game.CanExplore, "Unassisted ending");
+            }
+        }
+
+        private static void CheckGuideAndEditing(GameSession game)
+        {
+            game.StartGame();
+            game.ReadManual();
+            SelectCorrect(game);
+            Require(!game.StartDecode() && game.Decoding && game.Notes.Count == 0, "Already read guide");
+            game.ToggleMark(0, 0, 0);
+            game.ToggleMark(0, 0, 2);
+            game.ToggleMark(0, 1, 0);
+            Require(!game.IsMarked(0, 0, 0) && !game.IsMarked(1, 0, 2) && !game.IsMarked(0, 1, 0),
+                "Only the clicked, printed number can be marked");
+            Type(game, "4x");
+            Require(game.Position == 1 && game.Digit(0) == "4" && game.Digit(1) == "", "Digit advance");
+            game.ToggleMark(0, 1, 0);
+            game.SelectDigit(0);
+            game.ClearMarks();
+            Require(!game.IsMarked(0, 0, 2) && game.IsMarked(0, 1, 0), "Clear only current digit");
+            game.SelectDigit(1);
+            Type(game, "752");
+            game.SelectDigit(1);
+            game.Backspace();
+            Require(game.Position == 1 && game.Digit(1) == "" && game.Digit(2) == "5" &&
+                    game.Digit(3) == "2" && !game.CanSubmit, "Keep nonadjacent digits");
+            game.Backspace();
+            Require(game.Position == 0 && game.Digit(0) == "", "Backspace from blank slot");
+            Type(game, "47");
+            game.BackToInvestigation();
+            Require(!game.CanSubmit && !game.StartDecode() && game.CanSubmit && game.Position == 2 &&
+                    game.Input == "4752" && game.IsMarked(0, 1, 0), "Same selection must resume");
+            game.BackToInvestigation();
+            game.Toggle(2, 0);
+            Require(game.Selected(2) == -1 && !game.CanDecode && game.Input == "4752" &&
+                    game.Position == 0 && !game.IsMarked(0, 1, 0), "Deselect clears only scratch");
+            game.Toggle(2, 1);
+            game.StartDecode();
+            for (int i = 0; i < 3; i++) Submit(game, "0000");
+            game.Retry();
+            CheckReset(game, 1);
+            SelectCorrect(game);
+            Require(game.ManualRead && !game.StartDecode() && game.Decoding, "Manual after retry");
         }
 
         private static void CheckProgression(GameSession game)
@@ -142,30 +253,36 @@ namespace PhantomThief
             game.Inspect("shift");
             CheckReset(game, 1, GamePhase.Intro);
             game.StartGame();
+            game.Visit(1);
+            game.Visit(2);
             game.Inspect("desk");
             game.Inspect("seal");
             game.ToggleMark(0, 0, 0);
-            Require(game.Notes.SequenceEqual(game.Book.startingNotes) && !game.IsMarked(0, 0, 0), "Invalid interaction");
+            game.Type('1');
+            Require(!game.StartDecode() && game.Notes.Count == 0 && !game.IsMarked(0, 0, 0), "Invalid interaction");
+            CheckReset(game, 1);
             game.Inspect("shift");
             game.ToggleCross(0, 0);
-            Type(game, "4x7529");
-            game.Submit();
-            Require(game.Input == "4752" && game.Attempts == 3 && !game.CanSubmit, "Need records and four digits");
             game.Toggle(2, 1);
             game.Toggle(0, 0);
             game.Toggle(1, 0);
+            Require(game.CanDecode && !game.Decoding && game.StartDecode() && game.ManualRead, "First manual");
+            game.Inspect("keyRule");
+            game.Toggle(2, 0);
             game.ToggleMark(1, 0, 2);
-            Require(game.CanSubmit && game.IsCrossed(0, 0), "Crossed candidate must remain selectable");
+            Type(game, "4752");
+            Require(game.CanSubmit && game.IsCrossed(0, 0) && game.Notes.Count == 1, "Crossed candidate");
             game.Submit();
             game.Submit();
-            Require(game.Attempts == 2 && game.Input == "" && game.Selected(2) == 1 && game.IsMarked(1, 0, 2) &&
+            Require(game.Decoding && game.Attempts == 2 && game.Position == 0 && game.Input == "" &&
+                game.Selected(2) == 1 && game.IsMarked(1, 0, 2) &&
                 game.Feedback == "잠금이 풀리지 않습니다. 남은 기회 2회", "Wrong card or duplicate submit");
             Type(game, "4753");
+            game.BackToInvestigation();
             game.Toggle(2, 0);
-            Require(game.Input == "4753" && !game.IsMarked(1, 0, 2) && game.IsCrossed(0, 0), "Combo change");
-            game.Toggle(2, 0);
-            Require(!game.CanSubmit && game.Selected(2) == -1, "Deselect");
-            game.Toggle(2, 0);
+            Require(game.Input == "4753" && !game.IsMarked(1, 0, 2) && game.IsCrossed(0, 0) && game.Position == 0,
+                "Combo change");
+            Require(!game.StartDecode() && game.CanSubmit, "Manual repeated after change");
             game.Submit();
             Require(game.Attempts == 1 && game.Feedback == "잠금이 풀리지 않습니다. 남은 기회 1회", "Wrong digits");
             Submit(game, "4752");
@@ -176,10 +293,11 @@ namespace PhantomThief
             game.Next();
             game.Next();
             CheckReset(game, 2);
-            Require(!game.IsCrossed(0, 0) && game.Notes.Contains("shift"), "Carry only records across stages");
+            Require(!game.IsCrossed(0, 0) && game.Notes.SequenceEqual(new[] { "shift" }), "Unexpected record on clear");
 
             game.Inspect("desk");
             SelectCorrect(game);
+            game.StartDecode();
             Submit(game, "0000");
             Submit(game, "0000");
             Submit(game, "2067");
@@ -187,16 +305,19 @@ namespace PhantomThief
             game.Next();
             CheckReset(game, 3);
             SelectCorrect(game);
+            game.StartDecode();
             Submit(game, "5475");
             Require(!game.HasRuby, "Ruby acquired before opening case");
             game.Next();
             CheckRetry(game, 4);
             SelectCorrect(game);
+            game.StartDecode();
             Submit(game, "7503");
             Require(game.HasRuby && game.Phase == GamePhase.Unlocked, "Ruby acquisition");
             game.Next();
             CheckRetry(game, 5);
             SelectCorrect(game);
+            game.StartDecode();
             Submit(game, "917");
             Require(!game.CanSubmit && game.Input == "917" && game.Attempts == 3, "Short code");
             for (int i = 0; i < 4; i++) game.Backspace();
@@ -206,47 +327,85 @@ namespace PhantomThief
             Submit(game, "7");
             game.Submit();
             game.Next();
-            Require(game.Phase == GamePhase.Unlocked && !game.CanSubmit, "Duplicate skylight submit");
+            game.Visit(1);
+            Require(game.Phase == GamePhase.Unlocked && !game.CanSubmit && !game.IsAway, "Duplicate skylight submit");
             game.FinishEscape();
             game.FinishEscape();
-            Require(game.Phase == GamePhase.Ending && game.HasRuby, "Escape");
+            game.Visit(2);
+            Require(game.Phase == GamePhase.Ending && game.HasRuby && !game.IsAway, "Escape");
             game.Restart();
             CheckReset(game, 1, GamePhase.Intro);
             game.StartGame();
             CheckReset(game, 1);
-            Require(!game.IsCrossed(1, 0) && game.Notes.SequenceEqual(game.Book.startingNotes), "New game carry-over");
+            game.Visit(4);
+            Require(!game.IsAway && !game.IsCrossed(1, 0) && game.Notes.Count == 0 && !game.ManualRead, "New game carry-over");
+            SelectCorrect(game);
+            Require(game.StartDecode(), "New game first manual");
         }
 
         private static void CheckRetry(GameSession game, int id)
         {
             CheckReset(game, id);
-            var notes = game.Notes.ToArray();
             Stage original = game.Current;
             SelectCorrect(game);
             game.ToggleCross(1, 0);
-            game.ToggleMark(2, 3, 3);
-            for (int i = 0; i < 3; i++) Submit(game, "0000");
+            game.StartDecode();
+            game.ToggleMark(1, 0, 2);
+            Submit(game, "0000");
+            Type(game, "00");
+            string feedback = game.Feedback;
+            game.Visit(2);
+            Require(!game.IsAway, "Travel while decoding");
+            game.BackToInvestigation();
+            game.Visit(1);
+            game.Visit(id + 1);
+            Require(game.Viewed.id == 1 && game.IsAway && game.CanExplore && !game.CanDecode, "Cannot visit future lock");
+            game.Inspect("caseLedger");
+            game.Visit(id - 1);
+            Require(game.Viewed.id == id - 1 && !game.CanExplore && game.HasRuby == (id == 5), "Revisit previous device");
+            game.Visit(2);
+            if (id == 4)
+            {
+                Require(game.Notes.SequenceEqual(new[] { "shift", "desk" }), "Desk expansion must not add notes");
+                game.Inspect("caseLedger");
+            }
             game.Toggle(1, 0);
             game.ToggleCross(1, 0);
-            game.ToggleMark(2, 3, 3);
+            game.StartDecode();
+            Submit(game, "0000");
+            Require(!game.Decoding && game.Notes.SequenceEqual(new[] { "shift", "desk", "caseLedger" }),
+                "Read only the opened ledger");
+            game.ReturnToLock();
+            game.StartDecode();
+            Require(game.Current == original && game.Viewed == original && game.Attempts == 2 &&
+                game.Position == 2 && game.Input == "00" && game.IsCrossed(1, 0) && game.IsMarked(1, 0, 2) &&
+                game.Selected(1) == 1 && game.Feedback == feedback, "Return to active lock");
+            Submit(game, "00");
+            Submit(game, "0000");
+            game.Visit(1);
+            game.Toggle(1, 0);
+            game.ToggleCross(1, 0);
+            game.ToggleMark(1, 0, 2);
             Submit(game, original.answer);
             game.Next();
             game.FinishEscape();
             game.Restart();
             Require(game.Phase == GamePhase.Failed && game.Attempts == 0 && game.Feedback == "잠금 해제 실패" &&
-                game.Selected(1) == 1 && game.Input == "" && game.IsMarked(2, 3, 3) && game.HasRuby == (id == 5),
-                $"Stage {id} failure");
+                game.Selected(1) == 1 && game.Input == "" && game.IsMarked(1, 0, 2) && game.HasRuby == (id == 5) &&
+                !game.IsAway, $"Stage {id} failure");
             game.Retry();
             CheckReset(game, id);
-            Require(game.Current == original && game.IsCrossed(1, 0) && game.Notes.SequenceEqual(notes), "Retry preservation");
+            Require(game.Current == original && game.IsCrossed(1, 0) && game.Notes.Count == 3 && game.ManualRead,
+                "Retry preservation");
         }
 
         private static void CheckReset(GameSession game, int id, GamePhase phase = GamePhase.Playing)
         {
             Require(game.Phase == phase && game.Current.id == id && game.Attempts == 3 &&
-                game.Input == "" && game.Feedback == "" && !game.CanSubmit && !game.IsMarked(2, 3, 3) &&
+                game.Input == "" && game.Feedback == "" && !game.CanSubmit && !game.IsMarked(1, 0, 2) &&
                 game.Selected(0) == -1 && game.Selected(1) == -1 && game.Selected(2) == -1 &&
-                game.HasRuby == (id == 5), $"Expected clean {phase} at stage {id}");
+                game.Position == 0 && !game.Decoding && !game.IsAway && game.HasRuby == (id == 5),
+                $"Expected clean {phase} at stage {id}");
         }
 
         private static void SelectCorrect(GameSession game)

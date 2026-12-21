@@ -10,153 +10,183 @@ namespace PhantomThief
     {
         public readonly GameObject Root;
         private readonly GameSession game;
-        private readonly Text location, position, chances, quote, sign, status, feedback;
-        private readonly Text submitted, outcome, description, nextLabel;
+        private readonly Text location, position, chances, quote, sign, status, visited, active;
+        private readonly Text outcome, description, nextLabel;
         private readonly DeviceArt device;
+        private readonly Text[] labels = new Text[3];
+        private readonly Plate[] rules = new Plate[3];
+        private readonly Text plateTitle;
         private readonly RecordCard[,] cards = new RecordCard[3, 2];
-        private readonly Text[] digits = new Text[4];
-        private readonly Notebook notebook;
+        private readonly Plate[] bars = new Plate[5];
         private readonly MarkGrid marks;
-        private readonly FieldGuide guide;
-        private readonly GameObject wiring;
-        public bool ShowingGuide => guide.Visible;
-        private readonly Plate[] bars = new Plate[5], underlines = new Plate[4];
-        private readonly GameObject records, report, ruby;
-        private readonly Button submit, next, retry;
-        private readonly Plate submitPlate;
+        private readonly MuseumOverlay overlay;
+        private readonly GameObject investigation, records, revisit, decoding, report, ruby;
+        private readonly Button book, explore, travel, decode, next, retry;
+
+        public bool Reading => overlay.Visible;
+        public void CloseSheet() => overlay.Close();
+        public void CycleObject(bool reverse) => overlay.CycleObject(reverse);
+        public void ActivateObject() => overlay.ActivateObject();
 
         public PuzzleView(MuseumUI ui, Transform parent, GameSession session, Action<int, int> select,
             Action submitCode, Action advance, Action retryStage, Action turn, Action tick)
         {
             game = session;
-            var page = Rect(parent, "Puzzle", 0, 0, 1280, 720);
-            Root = page.gameObject;
-            Box(page, 0, 0, 1280, 720, Hex(0x101c31), 0, default, 0, .31f);
-
-            // Top rail
-            Diamond(page, 57, 48, 20, Gold, true);
-            Diamond(page, 57, 48, 7, Gold);
-            location = ui.Label(page, "", 86, 19, 350, 56, 30, Paper, MiddleLeft, true);
-            position = ui.Label(page, "", 295, 27, 66, 42, 20, Muted, MiddleLeft, true, ui.Mono);
+            var container = Rect(parent, "Puzzle", 0, 0, 1280, 720);
+            Root = container.gameObject;
+            var page = Rect(container, "Lock", 0, 0, 1280, 720);
+            var controls = page.gameObject.AddComponent<CanvasGroup>();
+            overlay = new MuseumOverlay(ui, container, controls, game, turn, Refresh);
+            Box(page, 0, 0, 1280, 720, Hex(0x101e33), 0, default, 0, .36f);
+            Box(page, 48, 87, 1184, 1, Line);
+            Box(page, 48, 585, 1184, 1, Line);
+            Diamond(page, 58, 45, 20, Gold, true);
+            Diamond(page, 58, 45, 7, Gold);
+            location = ui.Label(page, "", 86, 16, 350, 56, 30, Paper, MiddleLeft, true);
+            position = ui.Label(page, "", 295, 24, 66, 42, 20, Muted, MiddleLeft, true, ui.Mono);
             for (int i = 0; i < 5; ++i)
-                bars[i] = Box(page, 365 + i * 46, 46, 36, 5, Line, 2.5f);
-            ruby = Rect(page, "Ruby", 800, 26, 151, 43).gameObject;
-            Box(ruby.transform, 0, 0, 151, 43, Hex(0x381f36), 21, Hex(0x80445e), 1);
-            Diamond(ruby.transform, 27, 22, 14, Hex(0xe82e58));
-            Diamond(ruby.transform, 25, 19, 6, Hex(0xffb3b6));
-            ui.Label(ruby.transform, "루비 보유", 49, 0, 100, 42, 18, Hex(0xffc2ce), MiddleLeft, true);
-            ui.Label(page, "남은 제출 기회", 973, 24, 158, 46, 18, Muted, MiddleRight);
-            chances = ui.Label(page, "", 1140, 24, 92, 46, 25, Paper, MiddleRight, true, ui.Mono);
+                bars[i] = Box(page, 365 + i * 46, 42, 36, 5, Line, 2.5f);
+            book = ui.Secondary(page, "Book", "수첩", 732, 21, 126, 49, overlay.Book);
+            book.GetComponentInChildren<Text>().rectTransform.anchoredPosition += Vector2.right * 14;
+            var icon = Box(book.transform, 23, 14, 19, 22, Night, 3, Gold, 1.5f);
+            Box(icon.transform, 4, 1, 1.5f, 20, Gold);
+            Box(icon.transform, 9, 6, 6, 2, Gold);
+            ruby = Rect(page, "Ruby", 875, 22, 138, 46).gameObject;
+            Box(ruby.transform, 0, 0, 138, 46, Hex(0x381f36), 22, Hex(0x80445e), 1);
+            Diamond(ruby.transform, 24, 23, 14, Hex(0xe82e58));
+            Diamond(ruby.transform, 22, 19, 6, Hex(0xffb3b6));
+            ui.Label(ruby.transform, "루비 보유", 44, -1, 94, 46, 17, Hex(0xffc2ce), MiddleLeft, true);
+            ui.Label(page, "남은 기회", 1019, 21, 106, 46, 18, Muted, MiddleRight);
+            chances = ui.Label(page, "", 1140, 21, 92, 46, 25, Paper, MiddleRight, true, ui.Mono);
 
-            // Left plate and illustration
-            Box(page, 48, 93, 416, 400, Blue, 16, Line, 1.5f);
-            device = Art(page, 48, 93, 416, 294, 1);
-            sign = ui.Label(page, "", 206, 226, 100, 24, 15, Gold, MiddleCenter, true);
-            Box(page, 64, 109, 86, 35, Night, 17.5f);
-            status = ui.Label(page, "", 64, 108, 86, 35, 17, Gold, MiddleCenter, true);
-            quote = ui.Label(page, "", 63, 390, 386, 96, 20, Paper, MiddleCenter, true);
-            quote.lineSpacing = 1.23f;
+            investigation = Rect(page, "Investigation", 0, 0, 1280, 720).gameObject;
+            var field = investigation.transform;
+            Box(field, 48, 107, 560, 457, Blue, 15, Line, 1.5f);
+            var picture = Scaled(field, "Location", 48, 107, 416, 294, 560f / 416);
+            device = Art(picture, 0, 0, 416, 294, 1);
+            sign = ui.Label(picture, "", 158, 133, 100, 24, 15, Gold, MiddleCenter, true);
+            Box(picture, 16, 16, 76, 31, Night, 16);
+            status = ui.Label(picture, "", 16, 15, 76, 31, 15, Gold, MiddleCenter, true);
+            quote = ui.Label(field, "", 62, 498, 532, 66, 19, Paper, MiddleCenter, true);
+            quote.lineSpacing = 1.12f;
+            plateTitle = ui.Label(picture, "반출 절차", 250, 155, 136, 28, 16, Gold, MiddleCenter, true);
 
-            wiring = Rect(page, "Circuit labels", 48, 93, 416, 294).gameObject;
-            for (int i = 0; i < 4; i++)
-            {
-                bool west = i % 2 == 0;
-                string name = (west ? "서쪽" : "동쪽") + (i < 2 ? " 점검" : " 승인");
-                ui.Label(wiring.transform, name, (west ? 84 : 332) - 56, (i < 2 ? 76 : 234) - 17,
-                    112, 32, 16, Paper, MiddleCenter, true);
-            }
-
-            records = Rect(page, "Records", 0, 0, 1280, 720).gameObject;
+            records = Rect(field, "Records", 0, 0, 1280, 720).gameObject;
             var grid = records.transform;
-            ui.Label(grid, "기록 대조", 504, 84, 190, 39, 23, Paper, MiddleLeft, true);
-            ui.Label(grid, "각 행에서 한 장씩 선택   ·   오른쪽 빗금으로 의심 표시", 685, 85, 547, 36,
-                16, Muted, MiddleRight);
+            ui.Label(grid, "기록 대조", 646, 98, 183, 38, 23, Gold, MiddleLeft, true);
+            ui.Label(grid, "한 사람당 한 장 선택   ·   빗금으로 의심 표시", 827, 99, 405, 39, 16, Muted, MiddleRight);
             for (int row = 0; row < 3; row++)
             {
-                float y = 131 + row * 75;
-                ui.Label(grid, ((char)('A' + row)).ToString(), 504, y, 29, 62, 21, Gold, MiddleLeft, true, ui.Mono);
-                ui.Label(grid, game.Book.roles[row], 532, y - 1, 148, 62, 19, Paper, MiddleLeft, true);
+                float y = 142 + row * 146;
+                ui.Label(grid, ((char)('A' + row)).ToString(), 646, y, 30, 35, 22, Gold, MiddleLeft, true, ui.Mono);
+                labels[row] = ui.Label(grid, "", 675, y - 1, 510, 35, 19, Paper, MiddleLeft, true);
+                labels[row].name = "RecordLabel-" + row;
+                rules[row] = Box(grid, 1032, y + 18, 200, 1, Line);
                 for (int col = 0; col < 2; col++)
                     cards[row, col] = new RecordCard(ui, grid, game, row, col, select, tick);
             }
-            marks = new MarkGrid(ui, grid, game, tick);
-            notebook = new Notebook(ui, grid, game, turn);
-
-            ui.Label(grid, "점이 1개 또는 3개인 열의 숫자만 더하세요.", 665, 515, 452, 43, 18, Paper, MiddleLeft, true);
-            var help = Box(grid, 1114, 517, 118, 41, Hex(0x1e304b), 9, Hex(0x627796), 1);
-            Clickable(help, "Rules", () => { guide.Open(); turn(); });
-            ui.Label(help.transform, "해독법  ?", 0, -1, 118, 41, 17, Gold, MiddleCenter, true);
-            for (int i = 0; i < 4; i++)
+            decode = ui.ActionButton(grid, "Decode", game.Book.screenFlow.startLabel, 948, 606, 284, 68, () =>
             {
-                float x = 665 + i * 76;
-                Box(grid, x, 573, 63, 72, Hex(0x14233a), 10, Hex(0x516985), 1.5f);
-                digits[i] = ui.Label(grid, "", x, 572, 63, 63, 36, Paper, MiddleCenter, true, ui.Mono);
-                underlines[i] = Box(grid, x + 14, 628, 35, 2.5f, Muted, 1);
-            }
-            submit = ui.ActionButton(grid, "Submit", "기록과 암호 제출", 980, 573, 252, 72, submitCode, out submitted);
-            submitPlate = (Plate)submit.targetGraphic;
-            feedback = ui.Label(grid, "", 665, 654, 567, 38, 16, Muted);
+                bool show = game.StartDecode();
+                Refresh();
+                if (show) overlay.Manual(true);
+                else turn();
+            }, out _);
+            explore = ui.Secondary(field, "Explore", game.Book.exploration.button, 48, 606, 192, 68, overlay.Explore, 22);
+            ((Plate)explore.targetGraphic).Style(Hex(0x21364e), 11, Hex(0xb69f70), 1.5f, .16f);
+            var search = explore.GetComponentInChildren<Text>();
+            search.color = Gold;
+            search.rectTransform.anchoredPosition += Vector2.right * 17;
+            Box(explore.transform, 52, 21, 20, 20, Night, 10, Gold, 2.5f);
+            Stroke(explore.transform, 72, 41, 14, -45, Gold, 3);
+            travel = ui.Secondary(field, "Travel", game.Book.travel.openLabel, 48, 606, 192, 68, overlay.Travel);
+            revisit = Rect(field, "Revisit", 0, 0, 1280, 720).gameObject;
+            var away = revisit.transform;
+            Box(away, 646, 107, 586, 457, Blue, 15, Line, 1.5f, .15f);
+            Diamond(away, 704, 169, 17, Gold, true);
+            ui.Label(away, "이전 장소", 731, 144, 350, 49, 20, Gold, MiddleLeft, true);
+            visited = ui.Label(away, "", 693, 207, 513, 79, 34, Paper, MiddleLeft, true);
+            Box(away, 693, 312, 492, 1, Line);
+            ui.Label(away, "진행 중인 잠금", 693, 355, 438, 53, 19, Muted);
+            active = ui.Label(away, "", 693, 413, 510, 67, 25, Paper, MiddleLeft, true);
+            ui.ActionButton(away, "Return", game.Book.travel.returnLabel, 948, 606, 284, 68,
+                () => { game.ReturnToLock(); turn(); Refresh(); }, out _);
 
-            // The outcome occupies the card area so advancing cannot double as submitting.
-            report = Rect(page, "Outcome", 0, 0, 1280, 720).gameObject;
+            decoding = Rect(page, "Decoding", 0, 0, 1280, 720).gameObject;
+            marks = new MarkGrid(ui, decoding.transform, game, () => { tick(); ShowInput(); },
+                () => { game.BackToInvestigation(); turn(); Refresh(); }, submitCode);
+
+            report = Rect(field, "Outcome", 0, 0, 1280, 720).gameObject;
             var summary = report.transform;
-            Box(summary, 504, 93, 728, 400, Blue, 16, Line, 1.5f, .14f);
-            Diamond(summary, 868, 143, 12, Gold);
-            Box(summary, 734, 143, 112, 1, Line);
-            Box(summary, 890, 143, 112, 1, Line);
-            outcome = ui.Label(summary, "", 528, 169, 680, 62, 34, Gold, MiddleCenter, true);
-            description = ui.Label(summary, "", 536, 237, 664, 99, 20, Paper, MiddleCenter);
+            Box(summary, 646, 107, 586, 457, Blue, 15, Line, 1.5f, .14f);
+            Diamond(summary, 939, 178, 13, Gold);
+            Box(summary, 805, 178, 112, 1, Line);
+            Box(summary, 961, 178, 112, 1, Line);
+            outcome = ui.Label(summary, "", 661, 205, 556, 65, 34, Gold, MiddleCenter, true);
+            description = ui.Label(summary, "", 675, 290, 528, 117, 20, Paper, MiddleCenter);
             description.lineSpacing = 1.27f;
-            next = ui.ActionButton(summary, "Next", "", 743, 366, 250, 68, advance, out nextLabel);
-            retry = ui.ActionButton(summary, "Retry", "다시 시도", 743, 366, 250, 68, retryStage, out _);
-            Box(summary, 48, 521, 1184, 1.5f, Line);
-            ui.Label(summary, "잠금 해제", 48, 564, 135, 46, 18, Gold, MiddleLeft, true);
-            for (int i = 0; i < 5; ++i)
-                ui.Label(summary, (i + 1).ToString("D2"), 256 + 204 * i, 564, 80, 46, 21, Muted, MiddleCenter, true, ui.Mono);
-            Box(summary, 296, 640, 816, 2, Line);
-            for (int i = 0; i < 5; ++i)
-                Diamond(summary, 296 + i * 204, 641, 16, Line, true);
-            progress = Box(summary, 296, 640, 1, 2, Gold);
-            for (int i = 0; i < 5; ++i)
-            {
-                cleared[i] = Rect(summary, "Cleared", 296 + i * 204, 641, 0, 0).gameObject;
-                Diamond(cleared[i].transform, 0, 0, 16, Gold);
-            }
-            guide = new FieldGuide(ui, page, records, turn);
+            next = ui.ActionButton(summary, "Next", "", 814, 435, 250, 68, advance, out nextLabel);
+            retry = ui.ActionButton(summary, "Retry", "다시 시도", 814, 435, 250, 68, retryStage, out _);
         }
-
-        private readonly Plate progress;
-        private readonly GameObject[] cleared = new GameObject[5];
 
         public void Refresh()
         {
             var stage = game.Current;
+            var scene = game.Viewed;
             bool playing = game.Phase == GamePhase.Playing;
             bool open = game.Phase == GamePhase.Unlocked;
+            bool away = game.IsAway;
+            bool choosing = playing && !away && !game.Decoding;
             location.text = stage.location;
             location.fontSize = stage.id == 4 ? 26 : 30;
             position.text = stage.id + " / 5";
             float shift = Mathf.Max(0, location.preferredWidth - 175);
-            position.rectTransform.anchoredPosition = new Vector2(328 + shift, -48);
+            position.rectTransform.anchoredPosition = new Vector2(328 + shift, -45);
             for (int i = 0; i < 5; i++)
             {
-                bars[i].rectTransform.anchoredPosition = new Vector2(383 + 46 * i + shift, -48.5f);
+                bars[i].rectTransform.anchoredPosition = new Vector2(383 + 46 * i + shift, -45);
                 bars[i].Style(i < stage.id ? Gold : Line, 2.5f);
             }
             ruby.SetActive(game.HasRuby);
             chances.text = game.Attempts + " / 3";
             chances.color = game.Attempts <= 1 ? Coral : Paper;
-            device.Show(stage.id, open);
-            status.text = open ? "열림" : "잠김";
-            status.color = open ? Green : Gold;
-            sign.text = stage.id == 1 ? "박물관" : stage.id == 2 ? "보물방" : "";
-            quote.text = BalancedLines(stage.line, 20);
-            records.SetActive(playing);
-            wiring.SetActive(!open && Array.IndexOf(stage.visible, "circuit") >= 0);
+            book.gameObject.SetActive(playing);
+            investigation.SetActive(!game.Decoding);
+            decoding.SetActive(game.Decoding);
+            if (game.Decoding)
+            {
+                ShowInput();
+                return;
+            }
+
+            records.SetActive(choosing);
             report.SetActive(!playing);
+            revisit.SetActive(away);
+            travel.gameObject.SetActive(playing && stage.id > 1);
+            explore.gameObject.SetActive(game.CanExplore);
+            ((RectTransform)travel.transform).anchoredPosition = new Vector2(game.CanExplore ? 356 : 144, -640);
+            plateTitle.gameObject.SetActive(scene.id == 5 && !open);
+            device.Show(scene.id, open || away, away && game.HasRuby);
+            status.text = open || away ? "열림" : "잠김";
+            status.color = open || away ? Green : Gold;
+            sign.text = scene.id == 1 ? "박물관" : scene.id == 2 ? "보물방" : "";
+            quote.text = away ? "이미 잠금을 풀어 둔 곳이다." : scene.line.Replace(". ", ".\n");
+            if (quote.preferredWidth > 528) SetWrapped(quote, scene.line);
+            if (away)
+            {
+                visited.text = scene.location;
+                active.text = stage.location;
+                return;
+            }
             if (playing)
             {
-                notebook.Refresh();
+                for (int row = 0; row < labels.Length; row++)
+                {
+                    labels[row].text = stage.recordLabels[row];
+                    float left = 695 + labels[row].preferredWidth;
+                    rules[row].rectTransform.sizeDelta = new Vector2(1232 - left, 1);
+                    rules[row].rectTransform.anchoredPosition = new Vector2((1232 + left) / 2, -160 - row * 146);
+                }
                 ShowSelection();
                 return;
             }
@@ -164,54 +194,18 @@ namespace PhantomThief
             outcome.color = open ? Gold : Coral;
             description.text = open ? stage.action.Replace(". ", ".\n") :
                 "제출 기회를 모두 사용했습니다.\n이곳에서 다시 시도할 수 있습니다.";
-            description.fontSize = 20;
-            while (description.preferredWidth > 664 && description.fontSize > 16) description.fontSize--;
+            if (description.preferredWidth > 528) SetWrapped(description, stage.action);
             next.gameObject.SetActive(open && stage.id < 5);
             nextLabel.text = stage.nextLabel;
             retry.gameObject.SetActive(!open);
-            int count = open ? stage.id : stage.id - 1;
-            progress.rectTransform.sizeDelta = new Vector2(Mathf.Max(0, count - 1) * 204, 2);
-            progress.rectTransform.anchoredPosition = new Vector2(296 + progress.rectTransform.sizeDelta.x / 2, -641);
-            for (int i = 0; i < 5; ++i) cleared[i].SetActive(i < count);
         }
 
         public void ShowSelection()
         {
             foreach (var card in cards) card.Refresh();
-            marks.Refresh();
-            ShowInput();
+            SetReady(decode, game.CanDecode);
         }
 
-        public void ShowInput()
-        {
-            string code = game.Input;
-            for (int i = 0; i < 4; i++)
-            {
-                digits[i].text = i < code.Length ? code[i].ToString() : "";
-                underlines[i].Style(i == code.Length ? Gold : Hex(0x8298b2), 1);
-            }
-            bool ready = game.CanSubmit;
-            submit.interactable = ready;
-            submitted.color = ready ? Ink : Hex(0x9cacc3);
-            submitPlate.Style(ready ? Gold : Hex(0x293951), 11, ready ? Hex(0xffe7b9) : Line, 1, ready ? .09f : 0);
-            bool wrong = game.Feedback.Length != 0 && code.Length == 0;
-            feedback.text = wrong ? game.Feedback : "키보드로 네 자리 입력   ·   Backspace로 한 자리 삭제";
-            feedback.color = wrong ? Coral : Muted;
-        }
-
-        private static string BalancedLines(string text, int threshold)
-        {
-            if (text.Length <= threshold) return text;
-            int pause = text.IndexOf(". ", StringComparison.Ordinal);
-            if (pause >= 0 && pause + 1 <= threshold && text.Length - pause - 2 <= threshold)
-                return text.Replace(". ", ".\n");
-            int middle = text.Length / 2;
-            for (int i = 0; i < middle; i++)
-            {
-                int split = text[middle - i] == ' ' ? middle - i : middle + i;
-                if (text[split] == ' ') return text.Remove(split, 1).Insert(split, "\n");
-            }
-            return text;
-        }
+        public void ShowInput() => marks.Refresh();
     }
 }

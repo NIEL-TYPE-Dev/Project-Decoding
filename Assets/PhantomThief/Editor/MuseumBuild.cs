@@ -10,7 +10,7 @@ namespace PhantomThief
     public static class MuseumBuild
     {
         private const string ScenePath = "Assets/PhantomThief/Scenes/Museum.unity";
-        private const string DataPath = "Assets/PhantomThief/Data/Stages-v0.9.json";
+        private const string DataPath = "Assets/PhantomThief/Data/Stages-v0.13.json";
 
         public static void Development() => Build(true);
         public static void Windows() => Build(false);
@@ -40,7 +40,7 @@ namespace PhantomThief
         private static void Build(bool development)
         {
             OpenMuseum();
-            string folder = development ? "Builds/v0.9/Test" : "Builds/v0.9/Windows";
+            string folder = development ? "Builds/v0.13/Test" : "Builds/v0.13/Windows";
             Directory.CreateDirectory(folder);
             var report = BuildPipeline.BuildPlayer(new BuildPlayerOptions
             {

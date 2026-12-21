@@ -7,62 +7,57 @@ namespace PhantomThief
 {
     internal sealed class FieldGuide
     {
-        private readonly GameObject overlay;
-        private readonly CanvasGroup puzzle;
-        public bool Visible => overlay.activeSelf;
+        public readonly GameObject Root;
+        private readonly GameObject begin, back;
 
-        public FieldGuide(MuseumUI ui, Transform page, GameObject records, Action turn)
+        public FieldGuide(MuseumUI ui, Transform page, StageBook book, Action close)
         {
-            puzzle = records.AddComponent<CanvasGroup>();
-            var shade = Box(page, 0, 0, 1280, 720, new Color32(4, 10, 23, 220));
-            shade.raycastTarget = true;
-            overlay = shade.gameObject;
-            overlay.name = "Field guide";
-            var sheet = Box(shade.transform, 260, 64, 760, 592, Blue, 18, Hex(0x9d825c), 1.5f, .13f);
-            var panel = sheet.transform;
-            Diamond(panel, 45, 48, 19, Gold, true);
-            Diamond(panel, 45, 48, 7, Gold);
-            ui.Label(panel, "기록과 표식 읽는 법", 77, 18, 600, 60, 28, Paper, MiddleLeft, true);
-            Box(panel, 35, 90, 688, 1, Line);
-            ui.Label(panel, "01   기록 대조", 36, 100, 250, 38, 19, Gold, MiddleLeft, true);
-            ui.Label(panel, "수첩과 현장 단서를 대조해 세 사람의 기록을 한 장씩 고르세요.\n카드 오른쪽의 빗금은 의심 표시입니다. 표시한 카드도 고를 수 있습니다.",
-                36, 141, 700, 58, 18, Paper).lineSpacing = 1.17f;
-            ui.Label(panel, "02   표식 해독", 36, 212, 330, 36, 19, Gold, MiddleLeft, true);
-            ui.Label(panel, "네 묶음을 왼쪽부터 한 자리씩 읽으세요. 각 묶음의 8, 4, 2, 1 아래에서\n채운 점이 한 개 또는 세 개인 열만 더합니다. 남는 열이 없으면 0입니다.",
-                36, 250, 700, 60, 18, Paper).lineSpacing = 1.17f;
-
-            // Fixed examples of odd and even counts, independent of the player's choice.
-            var legend = Box(panel, 36, 326, 688, 89, Hex(0x0f1c30), 10, Line, 1).transform;
-            for (int i = 0; i < 4; i++)
+            var source = book.Source(book.guide.source);
+            var sheet = Box(page, 195, 47, 890, 626, Hex(0x192b43), 16, Hex(0x927953), 1.6f, .15f).transform;
+            Root = sheet.gameObject;
+            Root.name = "Manual";
+            Diamond(sheet, 48, 47, 20, Gold, true);
+            Diamond(sheet, 48, 47, 6, Gold);
+            ui.Label(sheet, source.label, 77, 14, 460, 62, 29, Gold, MiddleLeft, true);
+            ui.Label(sheet, "작전 자료     /     표식 판독", 522, 18, 327, 56, 18, Muted, MiddleRight);
+            Box(sheet, 41, 88, 808, 1, Line);
+            var rule = ui.Label(sheet, "", 43, 102, 800, 86, 21, Paper);
+            rule.lineSpacing = 1.18f;
+            SetWrapped(rule, source.text);
+            var example = Box(sheet, 41, 207, 808, 196, Hex(0x0e1c30), 10, Line, 1).transform;
+            ui.Label(example, "연습", 24, 14, 88, 46, 20, Gold, MiddleLeft, true);
+            Box(example, 104, 23, 1, 150, Line);
+            // A printed practice sheet, independent of the cards the player selected.
+            int[] practice = { 8 + 4 + 1, 8 + 2, 1 };
+            for (int r = 0; r < 3; r++)
             {
-                int x = 86 + i * 172;
-                if (i > 0) Box(legend, x - 86, 15, 1, 59, Line);
-                for (int row = 0; row < 3; row++)
+                float y = 20 + r * 54;
+                ui.Label(example, ((char)('A' + r)).ToString(), 128, y, 40, 48, 24, Muted, MiddleCenter, true, ui.Mono);
+                for (int c = 0; c < 4; c++)
                 {
-                    bool full = row < i;
-                    Box(legend, x - 51, 15 + row * 21, 14, 14, full ? Gold : Night, 7, full ? Gold : Muted, 1.5f);
+                    int w = book.weights[c];
+                    if ((practice[r] & w) == 0) continue;
+                    float x = 187 + 72 * c;
+                    ui.Label(example, w.ToString(), x, y, 52, 48, 30, Paper, MiddleCenter, true, ui.Mono);
+                    if (w == 8 || w == 1) Stroke(example, x + 26, y + 24, 48, 39, Coral, 3.5f);
                 }
-                ui.Label(legend, i % 2 == 1 ? "더하기" : "건너뛰기", x - 17, 0, 98, 89,
-                    17, i % 2 == 1 ? Gold : Muted, MiddleLeft, true);
             }
-            ui.Label(panel, "점을 누르면 계산용 빗금을 긋거나 지울 수 있습니다. 기록을 바꾸면 지워집니다.",
-                36, 417, 690, 40, 16, Muted);
-            ui.Label(panel, "03   기록과 암호 제출", 36, 465, 350, 35, 19, Gold, MiddleLeft, true);
-            ui.Label(panel, "숫자 네 자리를 직접 입력하세요. 기록 세 장과 암호가\n모두 맞아야 열립니다. 기회는 잠금마다 세 번입니다.",
-                36, 504, 495, 60, 17, Paper).lineSpacing = 1.16f;
-            ui.ActionButton(panel, "CloseRules", "닫기", 542, 494, 181, 62, () =>
-            {
-                overlay.SetActive(false);
-                puzzle.blocksRaycasts = true;
-                turn();
-            }, out _);
-            overlay.SetActive(false);
+            Box(example, 474, 23, 1, 150, Line);
+            ui.Label(example, "8과 1을 한 쌍씩 지우면\n4와 2가 남는다.", 500, 27, 282, 78, 19, Paper,
+                MiddleCenter).lineSpacing = 1.2f;
+            ui.Label(example, "4  +  2  =  " + book.guide.result, 495, 107, 295, 57, 31, Gold, MiddleCenter, true, ui.Mono);
+            ui.Label(sheet, "기록에 직접 빗금을 그어도 좋다. 왼쪽부터 한 자리씩 같은 방법으로 읽는다.",
+                43, 413, 802, 82, 19, Paper);
+            Box(sheet, 41, 499, 808, 1, Line);
+            ui.Label(sheet, "수첩의 작전 자료에서 다시 볼 수 있습니다.", 43, 527, 510, 66, 17, Muted);
+            begin = ui.ActionButton(sheet, "BeginDecoding", "직접 해독하기", 609, 529, 240, 66, close, out _).gameObject;
+            back = ui.ActionButton(sheet, "CloseManual", "수첩으로", 609, 529, 240, 66, close, out _).gameObject;
         }
 
-        public void Open()
+        public void Show(bool automatic)
         {
-            puzzle.blocksRaycasts = false;
-            overlay.SetActive(true);
+            begin.SetActive(automatic);
+            back.SetActive(!automatic);
         }
     }
 }

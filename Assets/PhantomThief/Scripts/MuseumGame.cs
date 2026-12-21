@@ -16,6 +16,7 @@ namespace PhantomThief
         private PuzzleView puzzle;
         private StoryView intro, ending;
         private Keyboard keyboard;
+        private InputActionMap navigation;
         private Chimes chimes;
         private CanvasGroup page;
         private Coroutine transition;
@@ -46,17 +47,31 @@ namespace PhantomThief
             puzzle = new PuzzleView(ui, root, Session, Select, Submit,
                 () => { Session.Next(); ShowPage(); }, () => { Session.Retry(); ShowPage(); },
                 chimes.Turn, chimes.Key);
+            navigation = new InputActionMap("Museum");
+            navigation.AddAction("Previous", InputActionType.Button, "<Keyboard>/leftArrow").performed += _ => Move(-1);
+            navigation.AddAction("Next", InputActionType.Button, "<Keyboard>/rightArrow").performed += _ => Move(1);
+            navigation.AddAction("FocusObject", InputActionType.Button, "<Keyboard>/tab").performed += _ =>
+                puzzle.CycleObject(keyboard != null && keyboard.shiftKey.isPressed);
+            var inspect = navigation.AddAction("Inspect", InputActionType.Button, "<Keyboard>/enter");
+            inspect.AddBinding("<Keyboard>/numpadEnter");
+            inspect.performed += _ => puzzle.ActivateObject();
+            navigation.AddAction("Close", InputActionType.Button, "<Keyboard>/escape").performed += _ =>
+            {
+                if (puzzle.Reading) puzzle.CloseSheet();
+            };
             ShowPage(false);
         }
 
         private void OnEnable()
         {
+            navigation.Enable();
             InputSystem.onDeviceChange += DeviceChanged;
             BindKeyboard(Keyboard.current);
         }
 
         private void OnDisable()
         {
+            navigation?.Disable();
             InputSystem.onDeviceChange -= DeviceChanged;
             BindKeyboard(null);
         }
@@ -73,13 +88,19 @@ namespace PhantomThief
             if (keyboard != null) keyboard.onTextInput += Key;
         }
 
+        private void Move(int direction)
+        {
+            if (!Session.Decoding || puzzle.Reading) return;
+            Session.SelectDigit(Session.Position + direction);
+            puzzle.ShowInput();
+        }
+
         private void Key(char character)
         {
-            if (Session.Phase != GamePhase.Playing || puzzle.ShowingGuide) return;
-            string before = Session.Input;
+            if (!Session.Decoding || puzzle.Reading) return;
             if (character == '\b') Session.Backspace();
-            else Session.Type(character);
-            if (before == Session.Input) return;
+            else if (character >= '0' && character <= '9') Session.Type(character);
+            else return;
             puzzle.ShowInput();
             chimes.Key();
         }
@@ -93,7 +114,7 @@ namespace PhantomThief
 
         private void Submit()
         {
-            if (!Session.CanSubmit) return;
+            if (!Session.CanSubmit || puzzle.Reading) return;
             Session.Submit();
             puzzle.Refresh();
             if (Session.Phase == GamePhase.Unlocked)
@@ -139,6 +160,7 @@ namespace PhantomThief
 
         private void OnDestroy()
         {
+            navigation?.Dispose();
             ui?.Dispose();
             chimes?.Dispose();
         }

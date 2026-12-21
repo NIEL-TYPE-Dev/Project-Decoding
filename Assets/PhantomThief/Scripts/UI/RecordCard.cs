@@ -21,20 +21,20 @@ namespace PhantomThief
             this.row = row;
             this.column = column;
             string id = game.Current.Card(row, column).id;
-            float x = 684 + column * 282, y = 131 + row * 75;
-            Box(parent, x, y + 3, 266, 62, Hex(0x091122), 10);
-            surface = Box(parent, x, y, 266, 62, Blue, 10);
+            float x = 646 + column * 300, y = 183 + row * 146;
+            Box(parent, x, y + 3, 286, 79, Hex(0x091122), 10);
+            surface = Box(parent, x, y, 286, 79, Blue, 10);
             Clickable(surface, id, () => select(row, column));
             Transform card = surface.transform;
-            caption = ui.Label(card, id, 2, 0, 50, 62, 20, Muted, MiddleCenter, true, ui.Mono);
-            selected = ui.Label(card, "선택", 2, 30, 50, 24, 13, Ink, MiddleCenter, true);
-            divider = Box(card, 54, 13, 1, 36, Line);
-            info = ui.Label(card, "", 59, -1, 163, 62, 18, Paper, MiddleCenter, true);
-            strike = Rect(card, "Strike", 60, 0, 161, 62).gameObject;
-            Stroke(strike.transform, 80, 31, 154, 8, new Color32(242, 111, 101, 235), 3);
+            caption = ui.Label(card, id, 1, 0, 56, 79, 23, Muted, MiddleCenter, true, ui.Mono);
+            selected = ui.Label(card, "선택", 1, 40, 56, 25, 15, Ink, MiddleCenter, true);
+            divider = Box(card, 58, 15, 1, 49, Line);
+            info = ui.Label(card, "", 60, -1, 176, 79, 19, Paper, MiddleCenter, true);
+            strike = Rect(card, "Strike", 60, 9, 176, 62).gameObject;
+            Stroke(strike.transform, 88, 31, 166, 8, new Color32(242, 111, 101, 235), 3);
 
             // The pencil owns its own click area. A crossed-out card can still be selected.
-            var target = Box(card, 222, 6, 40, 50, Color.clear);
+            var target = Box(card, 239, 14, 40, 50, Color.clear);
             Clickable(target, "Cross-" + id, () =>
             {
                 game.ToggleCross(row, column);
@@ -52,7 +52,7 @@ namespace PhantomThief
             surface.Style(active ? Hex(0xf8f0de) : Hex(0x2c4362), 10,
                 active ? Hex(0xffda95) : Hex(0x496382), 1.5f, active ? .055f : .14f);
             caption.color = active ? Ink : Hex(0xc4d5e8);
-            caption.rectTransform.anchoredPosition = new Vector2(27, active ? -20 : -31);
+            caption.rectTransform.anchoredPosition = new Vector2(29, active ? -28 : -39.5f);
             selected.gameObject.SetActive(active);
             info.text = game.Current.Card(row, column).info;
             info.color = active ? Ink : Paper;

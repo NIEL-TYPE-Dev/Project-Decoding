@@ -73,22 +73,27 @@ namespace PhantomThief
         public static void SetWrapped(Text label, string content)
         {
             float width = label.rectTransform.rect.width - 5;
-            string lines = "", line = "";
-            foreach (string word in content.Split(' '))
+            string lines = "";
+            foreach (string paragraph in content.Split('\n'))
             {
-                string candidate = line.Length == 0 ? word : line + " " + word;
-                label.text = candidate;
-                if (line.Length > 0 && label.preferredWidth > width)
+                string line = "";
+                foreach (string word in paragraph.Split(' '))
                 {
-                    lines += line + "\n";
-                    line = word;
+                    string candidate = line.Length == 0 ? word : line + " " + word;
+                    label.text = candidate;
+                    if (line.Length > 0 && label.preferredWidth > width)
+                    {
+                        lines += line + "\n";
+                        line = word;
+                    }
+                    else line = candidate;
                 }
-                else line = candidate;
+                lines += line + "\n";
             }
-            label.text = lines + line;
+            label.text = lines.TrimEnd('\n');
         }
 
-        public static Button Clickable(Plate surface, string name, Action click)
+        public static Button Clickable(Graphic surface, string name, Action click)
         {
             surface.name = name;
             surface.raycastTarget = true;
@@ -112,6 +117,33 @@ namespace PhantomThief
             var button = Clickable(plate, name, click);
             label = Label(plate.transform, caption, 0, -1, w, h, 22, Ink, TextAnchor.MiddleCenter, true);
             return button;
+        }
+
+        public Button Secondary(Transform parent, string name, string caption, float x, float y,
+            float w, float h, Action click, int size = 19)
+        {
+            var surface = Box(parent, x, y, w, h, Hex(0x203650), 10, Hex(0x546f8b), 1.4f, .12f);
+            var button = Clickable(surface, name, click);
+            Label(surface.transform, caption, 0, -1, w, h, size, Paper, TextAnchor.MiddleCenter, true);
+            return button;
+        }
+
+        public static void SetReady(Button button, bool ready)
+        {
+            button.interactable = ready;
+            button.GetComponentInChildren<Text>(true).color = ready ? Ink : Muted;
+            ((Plate)button.targetGraphic).Style(ready ? Gold : Hex(0x26394f), 11,
+                ready ? Hex(0xffe7b9) : Line, 1.5f, ready ? .095f : 0);
+        }
+
+        public static RectTransform Scaled(Transform parent, string name, float x, float y,
+            float w, float h, float scale)
+        {
+            var node = Rect(parent, name, 0, 0, w, h);
+            node.pivot = new Vector2(0, 1);
+            node.anchoredPosition = new Vector2(x, -y);
+            node.localScale = new Vector3(scale, scale, 1);
+            return node;
         }
 
         public static void Diamond(Transform parent, float x, float y, float size, Color color, bool hollow = false)

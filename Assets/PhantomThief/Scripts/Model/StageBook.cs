@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Text.RegularExpressions;
 using UnityEngine;
 
 namespace PhantomThief
@@ -10,7 +11,7 @@ namespace PhantomThief
         public string id, info;
         public int[] marks;
 
-        // Four independent printed groups, with the heaviest dot on the left.
+        // Each printed numeral has a fixed column, from 8 on the left to 1 on the right.
         public bool HasDot(int group, int column) => (marks[group] & (8 >> column)) != 0;
     }
 
@@ -25,15 +26,83 @@ namespace PhantomThief
     public sealed class SubmitRules
     {
         public int requiredRecords, requiredDigits, attempts;
-        public bool requiresSourceRead;
+        public bool requiresSourceRead, onlyOnExplicitSubmit;
+        public string screen;
+    }
+
+    [Serializable]
+    public sealed class NotebookRules
+    {
+        public string[] initialEntries, eligibleKinds;
+        public string addOn, deduplicateBy;
+        public bool showMissing, showProgress, highlightAll;
+    }
+
+    [Serializable]
+    public sealed class TravelRules
+    {
+        public string openLabel, returnLabel, fromScreen, returnScreen, mode, targets;
+        public bool replayClear, submitWhileAway;
+    }
+
+    [Serializable]
+    public sealed class ScreenFlow
+    {
+        public string initial, startLabel, backLabel, editRecordsIn, showMarksIn;
+        public bool autoOpen, oneDigitAtATime, autoSum, perDigitFeedback;
+        public bool clearMarksOnSelectionChange, keepInputOnSelectionChange;
+    }
+
+    [Serializable]
+    public sealed class GuideRules
+    {
+        public string source, trigger, reset;
+        public int firstStage, result;
+        public bool rememberOnRetry, blockBackground, showPersistentRule;
+    }
+
+    [Serializable]
+    public sealed class ExploreObject
+    {
+        public string id, @object;
+        public int stage;
+        public int[] rect, polygon;
+        public bool save;
+
+        // Coordinates refer to the artwork, not the window. Adjacent items share
+        // only one clickable edge, so the monitor cannot open two reports.
+        public bool Contains(float x, float y)
+        {
+            if (x < rect[0] || y < rect[1] || x >= rect[0] + rect[2] || y >= rect[1] + rect[3])
+                return false;
+            if (polygon == null || polygon.Length == 0) return true;
+
+            // Odd crossings of a horizontal ray also handle the concave wax outline.
+            bool inside = false;
+            for (int i = 0, j = polygon.Length - 2; i < polygon.Length; j = i, i += 2)
+            {
+                int ax = polygon[j], ay = polygon[j + 1], bx = polygon[i], by = polygon[i + 1];
+                if ((ay > y) != (by > y) && x < ax + (y - ay) * (bx - ax) / (by - ay))
+                    inside = !inside;
+            }
+            return inside;
+        }
+    }
+
+    [Serializable]
+    public sealed class ExplorationRules
+    {
+        public string button, origin, fit;
+        public int[] viewBox, availableOnRevisit;
+        public ExploreObject[] objects;
     }
 
     [Serializable]
     public sealed class Stage
     {
         public int id;
-        public string location, line, action, nextLabel, skill, mode, play;
-        public string[] inspect, visible, notes, saveOnExit;
+        public string location, line, action, nextLabel, skill, mode, play, art, exploreArt;
+        public string[] inspect, visible, references, recordLabels;
         public RecordCardData[] cards;
         public string[] correctCards;
         public string answer, solution;
@@ -45,11 +114,16 @@ namespace PhantomThief
     public sealed class StageBook
     {
         public string version;
-        public string[] roles, startingNotes;
+        public string[] roles, briefing;
         public int[] weights;
         public Stage[] stages;
         public Evidence[] sources;
         public SubmitRules submit;
+        public NotebookRules notebook;
+        public TravelRules travel;
+        public ScreenFlow screenFlow;
+        public GuideRules guide;
+        public ExplorationRules exploration;
 
         public Evidence Source(string id)
         {
@@ -60,18 +134,27 @@ namespace PhantomThief
 
         public static StageBook Parse(string json)
         {
-            var book = JsonUtility.FromJson<StageBook>(json);
-            if (book == null || book.version != "0.9" || book.stages?.Length != 5 ||
+            // JsonUtility cannot read arrays of arrays. Flatten only the polygon
+            // coordinates in memory, preserving the shared design JSON on disk.
+            const string pair = @"\[\s*\d+\s*,\s*\d+\s*\]";
+            const string pattern = @"""polygon""\s*:\s*\[\s*(" + pair + @"(?:\s*,\s*" + pair + @")*)\s*\]";
+            string flat = Regex.Replace(json, pattern, m =>
+                "\"polygon\":[" + m.Groups[1].Value.Replace("[", "").Replace("]", "") + "]");
+            var book = JsonUtility.FromJson<StageBook>(flat);
+            if (book == null || book.version != "0.13" || book.stages?.Length != 5 ||
                 book.roles?.Length != 3 || Array.Exists(book.roles, string.IsNullOrWhiteSpace) ||
                 book.weights?.Length != 4 || book.weights[0] != 8 || book.weights[1] != 4 ||
                 book.weights[2] != 2 || book.weights[3] != 1 ||
                 book.submit == null || book.submit.requiredDigits != 4 || book.submit.requiredRecords != 3 ||
-                book.submit.attempts != 3 || book.submit.requiresSourceRead)
-                throw new FormatException("v0.9 스테이지 구성과 제출 규칙을 확인하세요.");
+                book.submit.attempts != 3 || book.submit.requiresSourceRead ||
+                book.submit.screen != "decode" || !book.submit.onlyOnExplicitSubmit)
+                throw new FormatException("v0.13 스테이지 구성과 제출 규칙을 확인하세요.");
 
             for (int i = 0; i < book.stages.Length; i++)
                 ValidateStage(book.stages[i], i + 1);
+            book.ValidateFlow();
             book.ValidateSources();
+            book.ValidateExploration();
             return book;
         }
 
@@ -82,7 +165,9 @@ namespace PhantomThief
                 (number < 5 && string.IsNullOrWhiteSpace(stage.nextLabel)) ||
                 stage.answer?.Length != 4 || !Array.TrueForAll(stage.answer.ToCharArray(), c => c >= '0' && c <= '9') ||
                 stage.correctCards?.Length != 3 || stage.cards?.Length != 6 ||
-                stage.inspect == null || stage.visible == null || stage.notes == null || stage.saveOnExit == null)
+                string.IsNullOrWhiteSpace(stage.art) || stage.recordLabels?.Length != 3 ||
+                Array.Exists(stage.recordLabels, string.IsNullOrWhiteSpace) ||
+                stage.inspect == null || stage.visible == null || stage.references == null)
                 throw new FormatException($"{number}단계 데이터를 확인하세요.");
 
             for (int row = 0; row < 3; row++)
@@ -100,9 +185,36 @@ namespace PhantomThief
             }
         }
 
+        // The JSON describes a fixed ruleset. Reject files requiring unsupported interactions.
+        private void ValidateFlow()
+        {
+            if (screenFlow == null || screenFlow.initial != "investigate" || screenFlow.autoOpen ||
+                screenFlow.editRecordsIn != "investigate" || screenFlow.showMarksIn != "decode" ||
+                !screenFlow.oneDigitAtATime || screenFlow.autoSum || screenFlow.perDigitFeedback ||
+                !screenFlow.clearMarksOnSelectionChange || !screenFlow.keepInputOnSelectionChange ||
+                string.IsNullOrWhiteSpace(screenFlow.startLabel) || string.IsNullOrWhiteSpace(screenFlow.backLabel))
+                throw new FormatException("조사와 해독 화면 규칙을 확인하세요.");
+
+            if (travel == null || travel.fromScreen != "investigate" || travel.returnScreen != "investigate" ||
+                travel.mode != "inspectOnly" || travel.targets != "visitedClearedLocations" ||
+                travel.replayClear || travel.submitWhileAway || string.IsNullOrWhiteSpace(travel.openLabel) ||
+                string.IsNullOrWhiteSpace(travel.returnLabel))
+                throw new FormatException("재방문 규칙을 확인하세요.");
+
+            if (notebook == null || notebook.initialEntries?.Length != 0 || notebook.addOn != "openSourceDetail" ||
+                notebook.eligibleKinds?.Length != 1 || notebook.eligibleKinds[0] != "inspect" ||
+                notebook.deduplicateBy != "id" || notebook.showMissing || notebook.showProgress || notebook.highlightAll)
+                throw new FormatException("조사 수첩 규칙을 확인하세요.");
+
+            if (guide == null || guide.firstStage != 1 || guide.source != "manual" ||
+                guide.trigger != "firstDecodeIfUnread" || guide.reset != "newGame" || !guide.rememberOnRetry ||
+                !guide.blockBackground || guide.showPersistentRule || guide.result != 6)
+                throw new FormatException("보안 매뉴얼 규칙을 확인하세요.");
+        }
+
         private void ValidateSources()
         {
-            if (sources == null || startingNotes == null)
+            if (sources == null || briefing == null || !Array.Exists(briefing, id => id == guide.source))
                 throw new FormatException("수첩 자료가 누락되었습니다.");
 
             var ids = new HashSet<string>();
@@ -111,30 +223,60 @@ namespace PhantomThief
                     string.IsNullOrWhiteSpace(source.label) || string.IsNullOrWhiteSpace(source.text))
                     throw new FormatException("중복되거나 비어 있는 수첩 자료가 있습니다.");
 
-            // Even a player who never inspects a location must have all required notes.
-            var guaranteed = new HashSet<string>();
-            foreach (string id in startingNotes)
-                if (Source(id).kind != "brief" || Source(id).stage != 0 || !guaranteed.Add(id))
-                    throw new FormatException($"잠입 전 수첩 자료를 확인하세요 ({id}).");
+            // References name discoverable evidence, never a required inventory.
+            var available = new HashSet<string>();
+            foreach (string id in briefing)
+                if (Source(id).kind != "brief" || Source(id).stage != 0 || !available.Add(id))
+                    throw new FormatException($"잠입 전 작전 자료를 확인하세요 ({id}).");
 
             foreach (var stage in stages)
             {
-                foreach (string id in stage.notes)
-                    if (!guaranteed.Contains(id))
-                        throw new FormatException($"{stage.id}단계에서 필요한 자료가 없습니다 ({id}).");
                 foreach (string id in stage.inspect)
-                    if (Source(id).stage != stage.id || Source(id).kind != "inspect")
+                    if (Source(id).stage != stage.id || Source(id).kind != "inspect" || !available.Add(id))
                         throw new FormatException($"{stage.id}단계의 조사 지점을 확인하세요 ({id}).");
                 foreach (string id in stage.visible)
                     if (Source(id).stage != stage.id || Source(id).kind != "visible")
                         throw new FormatException($"{stage.id}단계의 관찰 대상을 확인하세요 ({id}).");
-                foreach (string id in stage.saveOnExit)
-                {
-                    var source = Source(id);
-                    if (source.stage != stage.id || (source.kind != "inspect" && source.kind != "dossier"))
-                        throw new FormatException($"{stage.id}단계의 인계 자료를 확인하세요 ({id}).");
-                    guaranteed.Add(id);
-                }
+                foreach (string id in stage.references)
+                    if (!available.Contains(id))
+                        throw new FormatException($"{stage.id}단계의 참고 자료를 확인하세요 ({id}).");
+            }
+        }
+
+        private void ValidateExploration()
+        {
+            if (exploration == null || string.IsNullOrWhiteSpace(exploration.button) ||
+                exploration.viewBox?.Length != 2 || exploration.viewBox[0] != 416 || exploration.viewBox[1] != 294 ||
+                exploration.origin != "topLeft" || exploration.fit != "contain" ||
+                exploration.availableOnRevisit == null || exploration.objects == null)
+                throw new FormatException("탐색 화면의 기준 좌표와 재방문 목록을 확인하세요.");
+
+            var targets = new HashSet<string>();
+            foreach (var item in exploration.objects)
+            {
+                if (item == null || item.stage < 1 || item.stage > stages.Length || !targets.Add(item.id))
+                    throw new FormatException("중복되거나 잘못된 탐색 대상이 있습니다.");
+                var stage = stages[item.stage - 1];
+                int[] r = item.rect;
+                if (Array.IndexOf(item.save ? stage.inspect : stage.visible, item.id) < 0 ||
+                    r?.Length != 4 || r[0] < 0 || r[1] < 0 || r[2] <= 0 || r[3] <= 0 ||
+                    r[0] + r[2] > exploration.viewBox[0] || r[1] + r[3] > exploration.viewBox[1])
+                    throw new FormatException($"탐색 영역과 수첩 저장 여부를 확인하세요 ({item.id}).");
+                var points = item.polygon;
+                if (points == null || points.Length == 0) continue;
+                if (points.Length < 6 || points.Length % 2 != 0)
+                    throw new FormatException($"다각형에는 꼭짓점이 세 개 이상 필요합니다 ({item.id}).");
+                for (int i = 0; i < points.Length; i += 2)
+                    if (points[i] < r[0] || points[i] > r[0] + r[2] ||
+                        points[i + 1] < r[1] || points[i + 1] > r[1] + r[3])
+                        throw new FormatException($"탐색 영역을 벗어난 꼭짓점입니다 ({item.id}).");
+            }
+            foreach (var stage in stages)
+            {
+                bool hasObjects = stage.inspect.Length + stage.visible.Length > 0;
+                if (hasObjects != !string.IsNullOrWhiteSpace(stage.exploreArt) ||
+                    !targets.IsSupersetOf(stage.inspect) || !targets.IsSupersetOf(stage.visible))
+                    throw new FormatException($"{stage.id}단계의 탐색 그림과 물건을 확인하세요.");
             }
         }
     }

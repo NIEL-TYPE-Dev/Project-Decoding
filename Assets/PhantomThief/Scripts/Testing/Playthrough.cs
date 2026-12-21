@@ -6,6 +6,7 @@ using System.IO;
 using UnityEngine;
 using UnityEngine.EventSystems;
 using UnityEngine.InputSystem;
+using UnityEngine.InputSystem.LowLevel;
 using UnityEngine.UI;
 
 namespace PhantomThief
@@ -28,16 +29,43 @@ namespace PhantomThief
         private IEnumerator Start()
         {
             Application.runInBackground = true;
-            var steps = Run();
-            Exception failure = null;
-            while (true)
+#if UNITY_EDITOR
+            // A headless editor has no focused Game view for keyboard state events.
+            var focusMode = InputSystem.settings.editorInputBehaviorInPlayMode;
+            var backgroundMode = InputSystem.settings.backgroundBehavior;
+            if (Application.isBatchMode)
             {
-                try { if (!steps.MoveNext()) break; }
+                InputSystem.settings.editorInputBehaviorInPlayMode = InputSettings.EditorInputBehaviorInPlayMode.AllDeviceInputAlwaysGoesToGameView;
+                InputSystem.settings.backgroundBehavior = InputSettings.BackgroundBehavior.IgnoreFocus;
+            }
+#endif
+            // Step each nested scenario ourselves so assertion failures reach the process exit code.
+            var steps = new Stack<IEnumerator>();
+            steps.Push(Run());
+            Exception failure = null;
+            while (steps.Count != 0)
+            {
+                object next;
+                try
+                {
+                    if (!steps.Peek().MoveNext()) { steps.Pop(); continue; }
+                    next = steps.Peek().Current;
+                }
                 catch (Exception e) { failure = e; break; }
-                yield return steps.Current;
+                if (next is IEnumerator subtest && !(next is CustomYieldInstruction))
+                    steps.Push(subtest);
+                else
+                    yield return next;
             }
 
             if (keyboard != null) InputSystem.RemoveDevice(keyboard);
+#if UNITY_EDITOR
+            if (Application.isBatchMode)
+            {
+                InputSystem.settings.editorInputBehaviorInPlayMode = focusMode;
+                InputSystem.settings.backgroundBehavior = backgroundMode;
+            }
+#endif
             if (failure == null)
                 Debug.Log($"[MuseumTest] PASS {Screen.width}x{Screen.height} — {output ?? "Editor Play Mode"}");
             else
@@ -58,238 +86,561 @@ namespace PhantomThief
                 Check(index > 0 && index < args.Length && Path.IsPathRooted(args[index]), "Missing absolute -museumOutput");
                 output = Directory.CreateDirectory(args[index]).FullName;
             }
-            var settle = new WaitForSecondsRealtime(.5f);
-            // The batch editor never presents a frame. Only players capture graphics.
-            var frame = output == null ? null : new WaitForEndOfFrame();
-            yield return settle;
+            yield return Settle();
             game = FindAnyObjectByType<MuseumGame>();
             Check(game && State.Phase == GamePhase.Intro, "Expected introduction");
-            CheckNotes("gateNote", "route");
-            yield return frame;
-            Capture("00-intro");
+            CheckNotes();
+            yield return Snapshot("00-intro");
             Click("Start");
             keyboard = InputSystem.AddDevice<Keyboard>();
             InputSystem.EnableDevice(keyboard);
 
             for (int id = 1; id <= 5; id++)
             {
-                yield return settle;
+                yield return Settle();
                 CheckFresh(id);
-                foreach (string card in new[] { "A1", "A2", "B1", "B2", "C1", "C2" })
-                {
-                    Target(card);
-                    Target("Cross-" + card);
-                }
-                CheckInspections(id);
-
                 if (id == 1)
-                {
-                    CheckNote("같은 곳");
-                    yield return frame;
-                    Capture("01-gate");
-                    var cardPoint = Target("A1");
-                    Click("Rules");
-                    ClickBlocked(cardPoint);
-                    Type("1");
-                    Check(State.Selected(0) == -1 && State.Input == "", "Guide must block card and keyboard input");
-                    yield return settle;
-                    yield return frame;
-                    Capture("01-rules");
-                    Click("CloseRules");
-                    yield return frame;
-                    ClickObject("Inspect-shift");
-                    Click("Inspect-shift");
-                    CheckNote("2분");
-                    ClickObject("Inspect-keyRule");
-                    Click("Inspect-keyRule");
-                    CheckNote("최종 승인");
-                    CheckNotes("gateNote", "route", "shift", "keyRule");
-                    yield return frame;
-                    Click("Bookmark-1");
-                    CheckNote("2분");
-                    Click("A2");
-                    Click("B1");
-                    Click("C2");
-                    yield return frame;
-                    Capture("01-records");
-                    Click("B1");
-                    Click("Bookmark-2");
-                    CheckNote("최종 승인");
-                    Choose(1);
-                    CheckMarks();
-                    Check(State.Input == "" && State.Attempts == 3, "Cards must not fill or submit the code");
-                    yield return frame;
-                    Capture("01-example");
-
-                    // Queue text through the actual Input System, then test synchronous key handling.
-                    foreach (char key in "41\b752") InputSystem.QueueTextEvent(keyboard, key);
-                    yield return settle;
-                    Check(State.Input == "4752", $"Keyboard event input was '{State.Input}' (enabled={keyboard.enabled})");
-                    CheckSubmit(true);
-                    Type("\b");
-                    CheckSubmit(false);
-                    Type("2");
-                    Click("C1");
-                    CheckSubmit(false);
-                    Click("C1");
-                    CheckSubmit(true);
-                    Click("Mark-0-0-1");
-                    CheckScratch(1, true);
-                    Click("Mark-0-0-1");
-                    CheckScratch(1, false);
-                    Click("Mark-0-0-1");
-                    Click("C2");
-                    CheckScratch(1, false);
-                    Check(State.Input == "4752" && State.Attempts == 3, "Replacing a card affected code or attempts");
-                    Click("Cross-B2");
-                    Click("Mark-0-0-1");
-                    Click("Submit");
-                    CheckMiss(2);
-                    Check(State.Selected(0) == 0 && State.Selected(1) == 0 && State.Selected(2) == 1 &&
-                          State.IsCrossed(1, 1), "Wrong records changed selection or cross");
-                    CheckScratch(1, true);
-                    yield return frame;
-                    Capture("01-wrong");
-                    Click("C1");
-                    CheckScratch(1, false);
-                    Type("4753");
-                    Click("Submit");
-                    CheckMiss(1);
-                    CheckSelection(1);
-                }
+                    yield return Gate();
                 else
                 {
-                    if (id == 2)
+                    yield return Snapshot($"0{id}-field");
+                    if (id == 2) yield return SecurityDesk();
+                    if (id == 3 || id == 4) CheckNotes("shift", "desk", "video");
+                    if (id == 3) yield return Observe("seal", "03-vault", "03-seal");
+                    if (id == 5)
                     {
-                        Click("NotePrev");
-                        CheckNote("최종 승인");
-                        ClickObject("Inspect-desk");
-                        Click("Inspect-desk");
-                        CheckNote("복도 영상");
-                        CheckNotes("gateNote", "route", "shift", "keyRule", "desk");
-                        yield return frame;
-                        Capture("02-desk");
+                        yield return RevisitAfterTheft();
+                        yield return Observe("procedure", "05-roof", "05-procedure");
                     }
-                    else
-                    {
-                        CheckAllNotes();
-                        CheckNote(id == 3 ? "단말기" : id == 4 ? "최종 승인" : "정비도");
-                    }
-                    Choose(id);
-                    CheckMarks();
-                    if (id == 4)
-                    {
-                        Click("NoteNext");
-                        CheckNote("위조");
-                        yield return frame;
-                        Capture("04-ledger");
-                        Click("NotePrev");
-                        CheckNote("최종 승인");
-                        yield return frame;
-                        Capture("04-example");
-                    }
-                }
 
-                if (id == 2 || id >= 4)
-                {
                     var cardPoint = Target("A2");
-                    if (id >= 4)
-                    {
-                        Click("Cross-A1");
-                        Click("Mark-0-0-" + (id == 4 ? 0 : 1));
-                    }
-                    int mistakes = id == 2 ? 2 : 3;
-                    for (int n = 1; n <= mistakes; n++)
-                    {
-                        Type("0000");
-                        Vector2 submitPoint = Click("Submit");
-                        if (n < 3)
-                        {
-                            CheckMiss(3 - n);
-                            CheckSelection(id);
-                            if (id >= 4) CheckScratch(id == 4 ? 0 : 1, true);
-                            continue;
-                        }
-
-                        Check(State.Phase == GamePhase.Failed && State.HasRuby == (id == 5), "Failure and ruby");
-                        yield return settle;
-                        yield return frame;
-                        Capture($"0{id}-failed");
-                        ClickBlocked(cardPoint);
-                        ClickBlocked(submitPoint);
-                        Type("9999");
-                        Check(State.Phase == GamePhase.Failed && State.Attempts == 0 && State.Input == "" &&
-                              State.Selected(0) == 0, "Failure must block play");
-                        Click("Retry");
-                        yield return settle;
-                        CheckFresh(id, true);
-                        CheckAllNotes();
-                        yield return frame;
-                        Capture($"0{id}-retry");
-                        Choose(id);
-                        CheckSelection(id);
-                        Click("Cross-A1");
-                        Check(!State.IsCrossed(0, 0), "Cross was not erased");
-                    }
+                    if (id >= 4) Click("Cross-A1");
+                    Choose(id);
+                    yield return EnterDecode();
+                    CheckMarks();
+                    if (id == 2) { Miss(2); Miss(1); }
+                    if (id >= 4) yield return FailAndRetry(id, cardPoint);
                 }
                 if (id == 5)
                 {
                     Type("917");
                     CheckSubmit(false);
-                    Check(State.Input == "917", "Short code");
+                    Check(State.Input == "917" && State.Position == 3, "Short code");
                     Type("\b\b\b");
+                    Check(State.Input == "" && State.Position == 0, "Backspace from empty last slot");
                 }
                 CheckSelection(id);
                 Type(Answers[id - 1]);
                 CheckSubmit(true);
                 Check(State.Input == Answers[id - 1], $"Typed value in stage {id}");
-                yield return settle;
-                yield return frame;
-                Capture($"0{id}-playing");
+                yield return Snapshot($"0{id}-playing");
                 Vector2 submitted = Click("Submit");
                 if (id == 5) ClickBlocked(submitted);
-                yield return settle;
+                yield return Settle();
                 Check(State.Phase == GamePhase.Unlocked && State.HasRuby == (id >= 4), $"Unlock in stage {id}");
-                yield return frame;
-                Capture($"0{id}-unlocked");
+                CheckNoTravel();
+                yield return Snapshot($"0{id}-unlocked");
                 if (id < 5) Click("Next");
             }
 
+            yield return WaitForEnding();
+            yield return Snapshot("06-ending");
+            Click("Restart");
+            yield return Settle();
+            Check(State.Phase == GamePhase.Intro && !State.HasRuby && !State.ManualRead, "Restart");
+            CheckNotes();
+            yield return EmptyJournalRun();
+        }
+
+        private IEnumerator WaitForEnding()
+        {
             float deadline = Time.realtimeSinceStartup + 8;
             while (State.Phase != GamePhase.Ending && Time.realtimeSinceStartup < deadline) yield return null;
             Check(State.Phase == GamePhase.Ending && State.HasRuby, "Automatic escape");
-            yield return settle;
-            yield return frame;
-            Capture("06-ending");
-            Click("Restart");
-            yield return settle;
-            Check(State.Phase == GamePhase.Intro && !State.HasRuby, "Restart");
-            CheckNotes("gateNote", "route");
+            CheckNoTravel();
+            yield return Settle();
+            Target("Restart");
+        }
 
-            // An expert can reach the case without ever clicking an inspection point.
-            Click("Start");
-            for (int id = 1; id <= 3; id++)
+        private static WaitForSecondsRealtime Settle() => new WaitForSecondsRealtime(.35f);
+
+        private IEnumerator Snapshot(string label)
+        {
+            // The batch editor never presents a frame.
+            if (output == null) yield break;
+            yield return new WaitForEndOfFrame();
+            Capture(label);
+            // Resume during Update so the next click can be rendered before checking its targets.
+            yield return null;
+        }
+
+        private IEnumerator Gate()
+        {
+            Type("12");
+            Check(State.Input == "" && !State.ManualRead, "Investigation must ignore digits");
+            yield return Snapshot("01-gate");
+            yield return Journal("01-journal");
+            yield return OpenExplore("01-booth");
+            yield return CloseExplore();
+            CheckNotes();
+            yield return OpenExplore();
+            yield return Inspect("shift", "2분", "01-shift", byKeyboard: true);
+            yield return Inspect("shift", "2분");
+            yield return CloseExplore(escape: true);
+            CheckNotes("shift");
+            Click("Cross-B2");
+            Click("A1");
+            Click("B1");
+            CheckDecode(false);
+            Click("C2");
+            CheckDecode(true);
+            Click("A1");
+            CheckDecode(false);
+            Click("A1");
+            CheckDecode(true);
+            yield return Snapshot("01-records");
+
+            Click("Decode");
+            yield return Settle();
+            Check(State.ManualRead && Visible("BeginDecoding") && Shows("4 + 2 = 6"), "Missing first manual or practice result");
+            Type("95");
+            Check(State.Input == "", "First manual did not block typing");
+            yield return Snapshot("01-manual");
+            Click("BeginDecoding");
+            yield return Settle();
+            CheckDecoding(0);
+            CheckMarks();
+            yield return Snapshot("01-decode");
+
+            // C2 has the same '4' as A1 here. The other mark must not be crossed automatically.
+            Click("Mark-0-1");
+            CheckScratch(0, 1, true);
+            CheckScratch(2, 1, false);
+            Click("Mark-0-1");
+            CheckScratch(0, 1, false);
+            Click("Mark-0-1");
+            foreach (char key in "41\b") InputSystem.QueueTextEvent(keyboard, key);
+            yield return Settle();
+            Check(State.Input == "4" && State.Digit(1) == "" && State.Position == 1, "Advance or empty-slot Backspace");
+            Click("Mark-0-0");
+            yield return Arrow(Key.LeftArrow, 0);
+            CheckScratch(0, 1, true);
+            yield return Arrow(Key.RightArrow, 1);
+            CheckScratch(0, 0, true);
+            Click("ClearMarks");
+            CheckScratch(0, 0, false);
+            Check(State.IsMarked(0, 0, 1) && State.Digit(0) == "4", "Clearing affected a different digit");
+            Type("752");
+            CheckSubmit(true);
+            Type("\b");
+            Check(State.Position == 3 && State.Digit(3) == "" && State.Input == "475", "Backspace on occupied slot");
+            CheckSubmit(false);
+            Type("2");
+            CheckSubmit(true);
+            yield return ManualFromBook();
+            Click("Back");
+            yield return Settle();
+            CheckDecode(true);
+            Type("0\b");
+            Check(State.Input == "4752" && State.Attempts == 3, "Field changed code or attempts");
+            yield return OpenExplore();
+            yield return Inspect("shift", "2분");
+            yield return CloseExplore();
+            Check(State.Selected(0) == 0 && State.Selected(1) == 0 && State.Selected(2) == 1 &&
+                  State.IsCrossed(1, 1) && State.IsMarked(0, 0, 1) && State.Input == "4752" &&
+                  State.Position == 3 && State.Attempts == 3, "Exploration changed pending decode state");
+            yield return EnterDecode(3);
+            for (int digit = 3; digit >= 0; --digit)
             {
-                yield return settle;
-                CheckFresh(id);
-                if (id == 1) CheckNotes("gateNote", "route");
-                if (id == 2) CheckNotes("gateNote", "route", "keyRule");
-                if (id == 3) CheckNotes("gateNote", "route", "keyRule", "vaultPolicy", "caseLedger");
+                Click("Digit-" + digit);
+                yield return null;
+                Check(State.Position == digit && State.Input == "4752", "Slot click changed the code");
+                CheckMarks();
+            }
+            CheckScratch(0, 1, true);
+            Click("Submit");
+            CheckMiss(2);
+            Check(State.Selected(0) == 0 && State.Selected(1) == 0 && State.Selected(2) == 1 &&
+                  State.IsCrossed(1, 1), "Wrong records changed selection or cross");
+            CheckScratch(0, 1, true);
+            yield return Snapshot("01-wrong");
+            Type("8");
+            Click("Back");
+            yield return Settle();
+            Click("C1");
+            Check(State.Input == "8" && State.IsCrossed(1, 1), "Selection change erased input or cross");
+            yield return EnterDecode();
+            CheckMarks();
+            CheckScratch(0, 1, false);
+            yield return Snapshot("01-example");
+            Type("4753");
+            Click("Submit");
+            CheckMiss(1);
+            CheckSelection(1);
+        }
+
+        private IEnumerator SecurityDesk()
+        {
+            CheckNotes("shift");
+            yield return OpenExplore("02-desk");
+            yield return Inspect("desk", "4분", "02-log");
+            yield return CloseExplore();
+            CheckNotes("shift", "desk");
+            yield return Journal("02-journal", "desk", "4분");
+            yield return OpenExplore();
+            yield return Inspect("video", "그 펜을 집어", "02-video");
+            yield return CloseExplore();
+            CheckNotes("shift", "desk", "video");
+        }
+
+        private IEnumerator RevisitBeforeTheft()
+        {
+            CheckNotes("shift", "desk", "video");
+            Type("75");
+            Check(State.Position == 2, "Partial input");
+            string feedback = State.Feedback;
+            Click("Back");
+            yield return Settle();
+            yield return Visit(2, "04-travel");
+            yield return Snapshot("04-return-desk");
+            yield return OpenExplore();
+            CheckNotes("shift", "desk", "video");
+            yield return Inspect("caseLedger", "위조", "04-ledger");
+            yield return CloseExplore();
+            CheckNotes("shift", "desk", "video", "caseLedger");
+            yield return Visit(1);
+            yield return Snapshot("04-return-gate");
+            yield return OpenExplore();
+            yield return Inspect("keyRule", "최종 승인");
+            yield return CloseExplore();
+            CheckNotes("shift", "desk", "video", "caseLedger", "keyRule");
+            Click("Return");
+            yield return Settle();
+            Check(!State.IsAway && State.Viewed.id == 4 && !State.HasRuby, "Return to case");
+            yield return Journal("04-journal", "caseLedger", "같은 인계 번호");
+            CheckSelection(4);
+            Check(State.IsCrossed(0, 0) && State.Input == "75" && State.Attempts == 2 && State.Feedback == feedback,
+                "Visit lost cross, digits, attempts or feedback");
+            yield return EnterDecode(2);
+            Check(State.IsMarked(0, 0, 0), "Visit lost scratch mark");
+            yield return Snapshot("04-resume");
+        }
+
+        private IEnumerator RevisitAfterTheft()
+        {
+            yield return Visit(4);
+            yield return Snapshot("05-empty");
+            yield return Visit(3);
+            yield return Snapshot("05-vault");
+            yield return Visit(2);
+            yield return OpenExplore();
+            yield return Inspect("vaultPolicy", "찍는 순서는 자유");
+            yield return CloseExplore();
+            Click("Return");
+            yield return Settle();
+            CheckFresh(5);
+            CheckNotes("shift", "desk", "video", "caseLedger", "keyRule", "vaultPolicy");
+            yield return Journal("05-journal", "vaultPolicy", "찍는 순서는 자유");
+        }
+
+        private IEnumerator FailAndRetry(int id, Vector2 cardPoint)
+        {
+            int column = id == 4 ? 0 : 1;
+            Click($"Mark-0-{column}");
+            Miss(2);
+            CheckScratch(0, column, true);
+            if (id == 4) yield return RevisitBeforeTheft();
+            Miss(1, id == 4 ? "00" : "0000");
+            CheckScratch(0, column, true);
+            var notes = new List<string>(State.Notes).ToArray();
+            Type("0000");
+            var submitPoint = Click("Submit");
+            yield return Settle();
+            Check(State.Phase == GamePhase.Failed && State.HasRuby == (id == 5), "Failure and ruby");
+            CheckNoTravel();
+            yield return Snapshot($"0{id}-failed");
+            ClickBlocked(cardPoint);
+            ClickBlocked(submitPoint);
+            Type("9999");
+            Check(State.Phase == GamePhase.Failed && State.Attempts == 0 && State.Input == "", "Failure must block play");
+            Click("Retry");
+            yield return Settle();
+            CheckFresh(id, true);
+            CheckNotes(notes);
+            yield return Snapshot($"0{id}-retry");
+            Choose(id);
+            CheckSelection(id);
+            Click("Cross-A1");
+            Check(!State.IsCrossed(0, 0), "Cross was not erased");
+            yield return EnterDecode();
+        }
+
+        private IEnumerator EmptyJournalRun()
+        {
+            // Learn early and fail the first lock. Reach the roof without collecting notes or revisiting.
+            Click("Start");
+            yield return Settle();
+            CheckFresh(1);
+            yield return ManualFromBook();
+            Click("Cross-A1");
+            Choose(1);
+            yield return EnterDecode();
+            Miss(2);
+            Miss(1);
+            Type("0000");
+            Click("Submit");
+            yield return Settle();
+            Click("Retry");
+            yield return Settle();
+            CheckFresh(1, true);
+
+            for (int id = 1; id <= 5; id++)
+            {
+                CheckNotes();
+                if (id == 3) yield return Observe("seal");
+                if (id == 4)
+                {
+                    Check(Shows("열쇠를 넘기기 전에") && !Shows("인계 대장") && !Shows("공통 규정"),
+                        "Case dialogue assumes a missed source");
+                    yield return Snapshot("07-case");
+                    yield return Journal("07-empty");
+                }
+                if (id == 5)
+                {
+                    yield return Observe("procedure");
+                    Click("A1");
+                    Click("C1");
+                    Click("B2");
+                    CheckSelection(5);
+                }
+                else Choose(id);
+                yield return EnterDecode();
                 Type(Answers[id - 1]);
-                CheckSubmit(false);
-                Choose(id);
                 CheckSubmit(true);
                 Click("Submit");
-                yield return settle;
-                Check(State.Phase == GamePhase.Unlocked, $"No-inspection path blocked in stage {id}");
+                yield return Settle();
+                Check(State.Phase == GamePhase.Unlocked, $"Empty journal path blocked in stage {id}");
+                if (id == 5) break;
                 Click("Next");
+                yield return Settle();
+                CheckFresh(id + 1);
             }
-            yield return settle;
-            CheckFresh(4);
-            CheckNotes("gateNote", "route", "keyRule", "vaultPolicy", "caseLedger");
-            CheckNote("최종 승인");
-            Click("NoteNext");
-            CheckNote("위조");
+            yield return WaitForEnding();
+            CheckNotes();
+        }
+
+        private IEnumerator PressKey(Key key)
+        {
+            InputSystem.QueueStateEvent(keyboard, new KeyboardState(key));
+            yield return null;
+            InputSystem.QueueStateEvent(keyboard, new KeyboardState());
+            yield return null;
+        }
+
+        private IEnumerator Arrow(Key key, int expected)
+        {
+            yield return PressKey(key);
+            Check(State.Position == expected, $"{key} expected digit {expected}, got {State.Position}, enabled {keyboard.enabled}");
+        }
+
+        private IEnumerator EnterDecode(int position = 0)
+        {
+            CheckDecode(true);
+            Click("Decode");
+            yield return Settle();
+            CheckDecoding(position);
+        }
+
+        private IEnumerator Visit(int destination, string capture = null)
+        {
+            int active = State.Current.id;
+            int attempts = State.Attempts;
+            bool ruby = State.HasRuby;
+            Click("Travel");
+            yield return Settle();
+            for (int n = 1; n <= 5; ++n)
+                if (n != State.Viewed.id || n == active)
+                    Check(Visible("Visit-" + n) == (n < active), $"Invalid travel option {n}");
+            if (capture != null) yield return Snapshot(capture);
+            Click("Visit-" + destination);
+            yield return Settle();
+            Check(State.IsAway && State.Viewed.id == destination && State.Current.id == active &&
+                  State.Attempts == attempts && State.HasRuby == ruby && !State.Decoding &&
+                  !State.CanDecode && !State.CanSubmit, $"Visit from {active} to {destination}");
+            Check(!Visible("Decode") && !Visible("A1") && !Visible("Submit") && !Visible("Digit-0"),
+                "Revisited lock still has puzzle controls");
+            Target("Return");
+            Target("Book");
+            CheckInspections(destination);
+        }
+
+        private IEnumerator OpenExplore(string capture = null)
+        {
+            string fieldControl = State.IsAway ? "Return" : "A1";
+            var blocked = Target(fieldControl);
+            var notes = new List<string>(State.Notes).ToArray();
+            string input = State.Input;
+            int attempts = State.Attempts;
+            Click("Explore");
+            yield return null;
+            Target("CloseExplore");
+            Check(Visible("ExploreView") && Hit(blocked, out _)?.name != fieldControl, "Explore field click leak");
+            Type("6");
+            var scene = State.Viewed;
+            var art = GameObject.Find("ExploreArt").GetComponent<RectTransform>();
+            Vector2 Point(float x, float y) => RectTransformUtility.WorldToScreenPoint(null,
+                art.TransformPoint(new Vector3(art.rect.xMin + x, art.rect.yMax - y)));
+
+            var expected = new HashSet<string>(scene.inspect);
+            expected.UnionWith(scene.visible);
+            foreach (var item in State.Book.exploration.objects)
+            {
+                string name = "Inspect-" + item.id;
+                Check(Visible(name) == expected.Contains(item.id), $"Unexpected target state for {item.id}");
+                if (!expected.Remove(item.id)) continue;
+                var r = item.rect;
+                var center = Point(r[0] + r[2] * .5f, r[1] + r[3] * .5f);
+                Check(Hit(center, out _)?.name == name, $"Misaligned region for {item.id} at {center}");
+            }
+            Check(expected.Count == 0, $"Missing exploration objects in stage {scene.id}");
+            // Margins, blank art and the rectangular corners outside each polygon must be inert.
+            ClickBlocked(Point(-6, 70));
+            ClickBlocked(Point(205, 25));
+            if (scene.id == 2)
+            {
+                ClickBlocked(Point(36, 183));
+                ClickBlocked(Point(388, 181));
+                Check(Hit(Point(132, 95), out _)?.name == "Inspect-desk" &&
+                      Hit(Point(134, 95), out _)?.name == "Inspect-video", "Overlapping monitor reports");
+            }
+            if (scene.id == 3) ClickBlocked(Point(245, 91));
+            Check(Visible("ExploreView") && !Visible("CloseDetail") && State.Input == input &&
+                  State.Attempts == attempts, "Background interaction changed the investigation");
+            CheckNotes(notes);
+            if (capture != null) yield return Snapshot(capture);
+        }
+
+        private IEnumerator CloseExplore(bool escape = false)
+        {
+            if (escape) yield return PressKey(Key.Escape);
+            else Click("CloseExplore");
+            yield return null;
+            CheckInspections(State.Viewed.id);
+        }
+
+        private IEnumerator Observe(string id, string view = null, string detail = null)
+        {
+            var notes = new List<string>(State.Notes).ToArray();
+            yield return OpenExplore(view);
+            yield return Inspect(id, State.Book.Source(id).text, detail);
+            yield return CloseExplore();
+            CheckNotes(notes);
+        }
+
+        private IEnumerator Inspect(string id, string phrase, string capture = null, bool byKeyboard = false)
+        {
+            var source = State.Book.Source(id);
+            var notes = new List<string>(State.Notes);
+            if (source.kind == "inspect" && !notes.Contains(id)) notes.Add(id);
+            string input = State.Input;
+            int attempts = State.Attempts;
+            string name = "Inspect-" + id;
+            var blocked = Target(name);
+            if (byKeyboard)
+            {
+                // Start with no hover even if the physical mouse rests on a target.
+                foreach (var region in GameObject.Find("ExploreArt").GetComponentsInChildren<Button>())
+                    ExecuteEvents.Execute(region.gameObject, new PointerEventData(EventSystem.current),
+                        ExecuteEvents.pointerExitHandler);
+                yield return PressKey(Key.Tab);
+                yield return PressKey(Key.Enter);
+            }
+            else Click(name);
+            yield return null;
+            Target("CloseDetail");
+            Check(!Visible("ExploreView") && Hit(blocked, out _)?.name != name, "Detail click leak");
+            Check(Shows(source.label), "Missing detail title " + id);
+            CheckNote(source.text);
+            CheckNote(phrase);
+            if (id == "procedure")
+            {
+                var labels = GameObject.Find("Procedure").GetComponentsInChildren<Text>();
+                string sequence = "";
+                foreach (var label in labels)
+                    if (label.text == "A" || label.text == "B" || label.text == "C") sequence += label.text;
+                Check(sequence == "ACB" && Array.Exists(labels, t => t.text == "반출 허가") &&
+                      Array.Exists(labels, t => t.text == "전시품 인계") &&
+                      Array.Exists(labels, t => t.text == "최종 반출 확인"), "Procedure board order or actions");
+            }
+            Type("5");
+            CheckNotes(notes.ToArray());
+            if (capture != null) yield return Snapshot(capture);
+            if (byKeyboard) yield return PressKey(Key.Escape);
+            else Click("CloseDetail");
+            yield return null;
+            Check(Visible("ExploreView") && !Visible("CloseDetail") &&
+                  State.Input == input && State.Attempts == attempts, "Detail did not return to exploration");
+            Target(name);
+            CheckNotes(notes.ToArray());
+        }
+
+        private IEnumerator Journal(string capture, string id = null, string phrase = null)
+        {
+            Click("Book");
+            yield return Settle();
+            Check(new HashSet<string>(State.Book.briefing).SetEquals(new[] { "gateNote", "manual" }), "Briefing entries");
+            foreach (string brief in State.Book.briefing) Target("Note-" + brief);
+            Click("Journal");
+            yield return Settle();
+            var notes = new HashSet<string>(State.Notes);
+            if (notes.Count == 0) CheckNote("아직 기록한 내용이 없다.");
+            foreach (var source in State.Book.sources)
+            {
+                Check(Visible("Note-" + source.id) == notes.Contains(source.id), "Journal entry " + source.id);
+                if (source.kind == "inspect" && !notes.Contains(source.id))
+                    Check(!Shows(source.label), "Journal revealed hidden source " + source.id);
+                if (!notes.Contains(source.id)) continue;
+                Click("Note-" + source.id);
+                CheckNote(source.text);
+                Check(Shows(source.stage == 1 ? "박물관 입구 / 당직 창구" : "보물방 입구 / 보안 데스크"),
+                    "Journal origin " + source.id);
+            }
+            if (id != null)
+            {
+                Click("Note-" + id);
+                yield return null;
+                CheckNote(phrase);
+            }
+            yield return Snapshot(capture);
+            Click("CloseBook");
+            yield return null;
+        }
+
+        private IEnumerator ManualFromBook()
+        {
+            string before = State.Input;
+            bool decode = State.Decoding;
+            int position = State.Position;
+            Vector2 blocked = Target(decode ? "Submit" : "A1");
+            Click("Book");
+            yield return Settle();
+            Type("1");
+            Check(State.Input == before && Hit(blocked, out _)?.name != (decode ? "Submit" : "A1"), "Book input leak");
+            yield return Snapshot(decode ? "01-briefing" : "07-briefing");
+            Click("Note-manual");
+            yield return Settle();
+            Check(State.ManualRead && Shows("4 + 2 = 6"), "Manual source");
+            Type("28");
+            Check(Hit(blocked, out _)?.name != (decode ? "Submit" : "A1"), "Click passed through manual");
+            if (decode) yield return Arrow(Key.LeftArrow, position);
+            Click("CloseManual");
+            yield return Settle();
+            Target("Note-manual");
+            Click("CloseBook");
+            yield return null;
+            Check(State.Decoding == decode && State.Input == before && State.Position == position &&
+                  State.Attempts == 3, "A modal changed the pending lock");
+            if (decode) CheckSubmit(true);
         }
 
         private static readonly string[] Answers = { "4752", "2067", "5475", "7503", "0917" };
@@ -311,9 +662,24 @@ namespace PhantomThief
         {
             Check(State.Phase == GamePhase.Playing && State.Current.id == id && State.HasRuby == (id == 5) &&
                   State.Attempts == 3 && State.Input == "" && State.Feedback == "", $"Reset stage {id}");
-            CheckSubmit(false);
+            Check(!State.IsAway && State.Viewed.id == id && State.Position == 0, "Fresh lock location or digit");
+            Check(State.ManualRead == (id > 1 || retry), "Unexpected manual history");
+            CheckDecode(false);
+            Check(Visible("Travel") == (id > 1), "Travel availability");
+            CheckInspections(id);
+            foreach (var card in State.Current.cards)
+            {
+                Target(card.id);
+                Target("Cross-" + card.id);
+                var labels = ButtonNamed(card.id).GetComponentsInChildren<Text>();
+                Check(Array.Exists(labels, label => Compact(label.text) == Compact(card.info)),
+                    $"Unexpected stage {id} record for {card.id}, expected {card.info}");
+            }
             for (int row = 0; row < 3; row++)
             {
+                string title = GameObject.Find("RecordLabel-" + row)?.GetComponent<Text>()?.text;
+                Check(title != null && Compact(title) == Compact(State.Current.recordLabels[row]),
+                    $"Unexpected record heading in stage {id}, row {row}: {title}");
                 Check(State.Selected(row) == -1, "Old selection");
                 for (int col = 0; col < 2; col++)
                     Check(State.IsCrossed(row, col) == (retry && row == 0 && col == 0), "Unexpected cross after reset");
@@ -321,6 +687,51 @@ namespace PhantomThief
                 for (int bit = 0; bit < 4; bit++)
                     Check(!State.IsMarked(row, group, bit), "Old scratch mark");
             }
+        }
+
+        private static bool Visible(string name) => GameObject.Find(name) != null;
+
+        private static string Compact(string value) => value.Replace(" ", "").Replace("\n", "").Replace("\r", "");
+
+        private bool Shows(string phrase)
+        {
+            foreach (var label in game.GetComponentsInChildren<Text>())
+                if (Compact(label.text).Contains(Compact(phrase))) return true;
+            return false;
+        }
+
+        private void CheckDecode(bool ready)
+        {
+            Check(!State.Decoding && State.CanDecode == ready && ButtonNamed("Decode").IsInteractable() == ready,
+                $"Decode button ready should be {ready}");
+            Check(!Visible("Digit-0") && !Visible("Submit") && !Visible("ClearMarks") && !Visible("Back"),
+                "Decode controls in field");
+            foreach (var button in game.GetComponentsInChildren<Button>())
+                Check(!button.name.StartsWith("Mark-", StringComparison.Ordinal), "Printed mark visible in field");
+        }
+
+        private static void CheckNoTravel() =>
+            Check(!Visible("Travel") && !Visible("Return") && !Visible("Explore"),
+                "Field controls outside investigation");
+
+        private void CheckDecoding(int position)
+        {
+            Check(State.Decoding && State.Position == position && !Visible("BeginDecoding") &&
+                  !Visible("Decode") && !Visible("A1") && !Shows("연습") && !Shows("XOR"),
+                $"Expected decode at {position}, got {State.Position}");
+            CheckNoTravel();
+            for (int i = 0; i < 4; i++) Target("Digit-" + i);
+            Target("Back");
+            Target("Book");
+            CheckSubmit(State.Input.Length == 4);
+        }
+
+        private void Miss(int remaining, string digits = "0000")
+        {
+            Type(digits);
+            Click("Submit");
+            CheckMiss(remaining);
+            CheckSelection(State.Current.id);
         }
 
         private void CheckSubmit(bool expected)
@@ -331,7 +742,8 @@ namespace PhantomThief
 
         private void CheckMiss(int remaining)
         {
-            Check(State.Phase == GamePhase.Playing && State.Attempts == remaining && State.Input == "" &&
+            Check(State.Phase == GamePhase.Playing && State.Decoding && State.Position == 0 &&
+                  State.Attempts == remaining && State.Input == "" &&
                   State.Feedback == $"잠금이 풀리지 않습니다. 남은 기회 {remaining}회", "Wrong submission handling");
             CheckSubmit(false);
         }
@@ -339,12 +751,8 @@ namespace PhantomThief
         private static void CheckNote(string phrase)
         {
             string text = GameObject.Find("NoteText")?.GetComponent<Text>()?.text;
-            string Compact(string value) => value.Replace(" ", "").Replace("\n", "").Replace("\r", "");
             Check(text != null && Compact(text).Contains(Compact(phrase)), $"Expected notebook '{phrase}' in '{text}'");
         }
-
-        private void CheckAllNotes() =>
-            CheckNotes("gateNote", "route", "shift", "keyRule", "desk", "vaultPolicy", "caseLedger");
 
         private void CheckNotes(params string[] ids)
         {
@@ -352,41 +760,41 @@ namespace PhantomThief
                 $"Unexpected notebook contents: {string.Join(", ", State.Notes)}");
         }
 
-        private static void CheckInspections(int id)
+        private void CheckInspections(int id)
         {
-            var expected = new HashSet<string>();
-            if (id == 1) { expected.Add("Inspect-shift"); expected.Add("Inspect-keyRule"); }
-            if (id == 2) expected.Add("Inspect-desk");
-            foreach (var button in FindObjectsByType<Button>(FindObjectsInactive.Exclude))
-                if (button.name.StartsWith("Inspect-", StringComparison.Ordinal))
-                    Check(expected.Remove(button.name), $"Unexpected {button.name} in stage {id}");
-            Check(expected.Count == 0, $"Missing inspection in stage {id}");
+            bool canExplore = State.IsAway ? id == 1 || id == 2 : id != 4;
+            Check(State.CanExplore == canExplore && Visible("Explore") == canExplore,
+                $"Explore availability for stage {id}, revisiting {State.IsAway}");
+            Check(!Visible("ExploreView") && !Visible("CloseDetail"), "Unclosed exploration modal");
+            if (canExplore) Target("Explore");
+            foreach (var button in game.GetComponentsInChildren<Button>())
+                Check(!button.name.StartsWith("Inspect-", StringComparison.Ordinal), "Object exposed in field " + button.name);
         }
 
         private void CheckMarks()
         {
-            CheckSelection(State.Current.id);
-            int[] example = { 6, 3, 1 };
             for (int row = 0; row < 3; row++)
-            for (int group = 0; group < 4; group++)
             for (int col = 0; col < 4; col++)
             {
-                int mask = State.Current.id == 1 && group == 0
-                    ? example[row] : State.Current.Card(row, State.Selected(row)).marks[group];
-                string name = $"Mark-{row}-{group}-{col}";
-                var dot = ButtonNamed(name).transform.Find("Dot")?.GetComponent<Graphic>();
-                bool expected = (mask & (8 >> col)) != 0;
-                Check(dot && dot.gameObject.activeInHierarchy && (dot.color.r > .6f) == expected, $"Incorrect dot at {name}");
+                int mask = State.Current.Card(row, State.Selected(row)).marks[State.Position];
+                if (State.Current.id == 1 && State.Position == 0 && State.Selected(2) == 0)
+                    mask = new[] { 6, 3, 1 }[row];
+                int number = 8 >> col;
+                string name = $"Mark-{row}-{col}";
+                bool printed = (mask & number) != 0;
+                Check(Visible(name) == printed, $"Wrong printed slot at {name}");
+                if (!printed) continue;
+                var label = ButtonNamed(name).transform.Find("Value")?.GetComponent<Text>();
+                Check(label && label.text == number.ToString(), $"Incorrect number at {name}");
             }
-            foreach (var label in game.GetComponentsInChildren<Text>())
-                Check(!label.text.Contains(State.Current.answer), "Displayed answer before typing");
+            Check(!Shows(State.Current.answer), "Displayed answer before typing");
         }
 
-        private void CheckScratch(int column, bool expected)
+        private void CheckScratch(int row, int column, bool expected)
         {
-            var slash = ButtonNamed($"Mark-0-0-{column}").transform.Find("Slash");
-            Check(State.IsMarked(0, 0, column) == expected && slash && slash.gameObject.activeInHierarchy == expected,
-                "Scratch mark state or visibility");
+            var slash = ButtonNamed($"Mark-{row}-{column}").transform.Find("Slash");
+            Check(State.IsMarked(row, State.Position, column) == expected && slash &&
+                  slash.gameObject.activeInHierarchy == expected, $"Scratch mark {row}, {State.Position}, {column}");
         }
 
         private void Type(string keys)
@@ -418,17 +826,6 @@ namespace PhantomThief
 
         private static Vector2 Click(string name) => Target(name, true);
 
-        private static void ClickObject(string name)
-        {
-            Canvas.ForceUpdateCanvases();
-            var button = ButtonNamed(name);
-            var area = (RectTransform)button.transform.GetChild(0);
-            var point = RectTransformUtility.WorldToScreenPoint(null, area.TransformPoint(area.rect.center));
-            var hit = Hit(point, out var pointer);
-            Check(hit == button, $"Cannot inspect illustration {name}");
-            ExecuteEvents.Execute(hit.gameObject, pointer, ExecuteEvents.pointerClickHandler);
-        }
-
         private static void ClickBlocked(Vector2 point)
         {
             var hit = Hit(point, out var pointer);
@@ -446,7 +843,6 @@ namespace PhantomThief
 
         private void Capture(string label)
         {
-            if (output == null) return;
             // A hidden Windows player may skip presenting the swap chain. Draw the
             // same canvas into an offscreen surface for a deterministic capture.
             var camera = Camera.main;

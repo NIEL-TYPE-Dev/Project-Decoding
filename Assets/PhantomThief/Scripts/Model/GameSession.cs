@@ -11,18 +11,28 @@ namespace PhantomThief
         private readonly int[] selected = new int[3];
         private readonly bool[,] crossed = new bool[3, 2];
         private readonly bool[,,] marked = new bool[3, 4, 4];
+        private readonly string[] digits = new string[4];
         private int stageIndex;
 
         public StageBook Book { get; }
         public Stage Current => Book.stages[stageIndex];
+        public Stage Viewed { get; private set; }
+        public bool IsAway => Viewed != Current;
         public IReadOnlyList<string> Notes { get; }
         public GamePhase Phase { get; private set; }
         public int Attempts { get; private set; }
-        public string Input { get; private set; }
+        public string Input => string.Concat(digits);
+        public int Position { get; private set; }
         public string Feedback { get; private set; }
         public bool HasRuby { get; private set; }
-        public bool CanSubmit => Phase == GamePhase.Playing &&
-            Input.Length == Book.submit.requiredDigits && Array.IndexOf(selected, -1) < 0;
+        public bool ManualRead { get; private set; }
+        public bool Decoding { get; private set; }
+
+        private bool Investigating => Phase == GamePhase.Playing && !Decoding;
+        public bool CanExplore => Investigating && !string.IsNullOrEmpty(Viewed.exploreArt) &&
+            (!IsAway || Array.IndexOf(Book.exploration.availableOnRevisit, Viewed.id) >= 0);
+        public bool CanDecode => Investigating && !IsAway && Array.IndexOf(selected, -1) < 0;
+        public bool CanSubmit => Decoding && Array.IndexOf(digits, string.Empty) < 0;
 
         public GameSession(StageBook book)
         {
@@ -33,33 +43,42 @@ namespace PhantomThief
 
         public int Selected(int row) => selected[row];
         public bool IsCrossed(int row, int column) => crossed[row, column];
-        public bool IsMarked(int row, int group, int column) => marked[row, group, column];
+        public bool IsMarked(int row, int digit, int column) => marked[row, digit, column];
+        public string Digit(int index) => digits[index];
 
         public void StartGame()
         {
             if (Phase == GamePhase.Intro)
-                ResetPuzzle(GamePhase.Playing);
+                Phase = GamePhase.Playing;
+        }
+
+        // Earlier locations expose their objects only. The active lock owns all progress.
+        public void Visit(int stageId)
+        {
+            if (Investigating && stageId > 0 && stageId < Current.id)
+                Viewed = Book.stages[stageId - 1];
+        }
+
+        public void ReturnToLock()
+        {
+            if (Investigating)
+                Viewed = Current;
         }
 
         public void Inspect(string id)
         {
-            if (Phase == GamePhase.Playing && Array.IndexOf(Current.inspect, id) >= 0)
-                Keep(id);
-        }
-
-        private void Keep(string id)
-        {
-            if (!notes.Contains(id)) notes.Add(id);
+            if (CanExplore && Array.IndexOf(Viewed.inspect, id) >= 0 && !notes.Contains(id))
+                notes.Add(id);
         }
 
         private bool CanEditCard(int row, int column) =>
-            Phase == GamePhase.Playing && row >= 0 && row < selected.Length && column >= 0 && column < 2;
+            Investigating && !IsAway && row >= 0 && row < selected.Length && column >= 0 && column < 2;
 
         public void Toggle(int row, int column)
         {
             if (!CanEditCard(row, column)) return;
             selected[row] = selected[row] == column ? -1 : column;
-            // Scratch marks belong to this combination, unlike crossed-out candidates.
+            Position = 0;
             Array.Clear(marked, 0, marked.Length);
         }
 
@@ -69,46 +88,81 @@ namespace PhantomThief
                 crossed[row, column] = !crossed[row, column];
         }
 
-        public void ToggleMark(int row, int group, int column)
+        public void ReadManual()
         {
-            if (Phase != GamePhase.Playing || row < 0 || row >= selected.Length || selected[row] < 0 ||
-                group < 0 || group >= 4 || column < 0 || column >= 4)
-                return;
+            if (Phase == GamePhase.Playing)
+                ManualRead = true;
+        }
 
-            marked[row, group, column] = !marked[row, group, column];
+        // The return value tells the view whether to show the one-time guide.
+        public bool StartDecode()
+        {
+            if (!CanDecode) return false;
+            Decoding = true;
+            if (ManualRead || Current.id != Book.guide.firstStage) return false;
+            ReadManual();
+            return true;
+        }
+
+        public void BackToInvestigation() => Decoding = false;
+
+        public void ToggleMark(int row, int digit, int column)
+        {
+            if (!Decoding || digit != Position || row < 0 || row >= selected.Length ||
+                column < 0 || column >= Book.weights.Length ||
+                !Current.Card(row, selected[row]).HasDot(digit, column)) return;
+
+            marked[row, digit, column] = !marked[row, digit, column];
+        }
+
+        public void ClearMarks()
+        {
+            if (!Decoding) return;
+            for (int row = 0; row < selected.Length; row++)
+            for (int column = 0; column < Book.weights.Length; column++)
+                marked[row, Position, column] = false;
+        }
+
+        public void SelectDigit(int index)
+        {
+            if (Decoding && index >= 0 && index < digits.Length)
+                Position = index;
         }
 
         public void Type(char digit)
         {
-            if (Phase == GamePhase.Playing && digit >= '0' && digit <= '9' && Input.Length < Book.submit.requiredDigits)
-                Input += digit;
+            if (!Decoding || digit < '0' || digit > '9') return;
+            digits[Position] = digit.ToString();
+            SelectDigit(Position + 1);
         }
 
         public void Backspace()
         {
-            if (Phase == GamePhase.Playing && Input.Length > 0)
-                Input = Input.Substring(0, Input.Length - 1);
+            if (!Decoding) return;
+            if (digits[Position] == string.Empty)
+                SelectDigit(Position - 1);
+            digits[Position] = string.Empty;
         }
 
         public void Submit()
         {
-            if (!CanSubmit)
-                return;
+            if (!CanSubmit) return;
 
             if (Input == Current.answer && RecordsMatch())
             {
+                Decoding = false;
                 Phase = GamePhase.Unlocked;
                 Feedback = string.Empty;
-                foreach (string id in Current.saveOnExit) Keep(id);
                 if (Current.id == 4)
                     HasRuby = true;
                 return;
             }
 
-            Input = string.Empty;
+            ClearInput();
             Attempts--;
             if (Attempts == 0)
             {
+                Decoding = false;
                 Phase = GamePhase.Failed;
                 Feedback = "잠금 해제 실패";
             }
@@ -158,19 +212,28 @@ namespace PhantomThief
         {
             stageIndex = 0;
             HasRuby = false;
+            ManualRead = false;
             notes.Clear();
-            notes.AddRange(Book.startingNotes);
             Array.Clear(crossed, 0, crossed.Length);
             ResetPuzzle(GamePhase.Intro);
+        }
+
+        private void ClearInput()
+        {
+            Position = 0;
+            Array.Fill(digits, string.Empty);
         }
 
         private void ResetPuzzle(GamePhase phase)
         {
             Phase = phase;
+            Viewed = Current;
+            Decoding = false;
             Attempts = Book.submit.attempts;
-            selected[0] = selected[1] = selected[2] = -1;
+            Array.Fill(selected, -1);
             Array.Clear(marked, 0, marked.Length);
-            Input = Feedback = string.Empty;
+            ClearInput();
+            Feedback = string.Empty;
         }
     }
 }
