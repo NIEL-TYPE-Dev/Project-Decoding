@@ -41,6 +41,7 @@ namespace PhantomThief
                 Paragraph(ui, page, 348, "박물관은 잠금장치마다 암호를 세 조각으로 나눠\n관장, 보안 책임자, 소장품 관리자에게 한 조각씩 맡긴다.\n원본 기록은 곧바로 지운다.");
                 Paragraph(ui, page, 456, "세 사람의 기록은 손에 넣었다. 문제는 어느 게 어느 문에\n쓰였느냐는 거지. 관장 수첩을 베낀 쪽지는 여기. 보안 매뉴얼도\n챙겼다. 나갈 길은 지난달 조각상을 실어 내던 화물용 천창이다.\n정문으로 가기 전에 잠깐 손을 풀어 볼까.");
                 ui.Secondary(page, "Start", "바로 잠입", left + 246, 601, 202, 64, skip, 21);
+                ui.Label(page, "v" + Application.version, left + 458, 601, 77, 64, 16, Muted, MiddleRight, false, ui.Mono);
             }
 
             int y = ending ? 471 : 601;

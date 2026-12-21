@@ -1,4 +1,4 @@
-# Project Decoding v0.14 개발 및 검증 기록
+# Project Decoding v1.0.0 개발 및 검증 기록
 
 2026-12-21 · [Notion 기획서 v0.14](https://app.notion.com/p/43da373d62b381c7a553da12b922ac2e) · Windows x64
 
@@ -8,7 +8,7 @@ Unity 6000.7.1f1 LTS에서 이 저장소의 루트를 엽니다. Project 창에�
 
 - 기존 전용 씬과 카메라, Museum 오브젝트를 유지했습니다. 데이터 에셋의 GUID를 유지해 `MuseumGame.stageData`가 [Stages-v0.13.json](../../Assets/PhantomThief/Data/Stages-v0.13.json)을 참조합니다. 기획서 05절에 따라 v0.13의 다섯 잠금과 정답을 유지하고, 훈련과 수첩이 같은 `guide.example`과 `guide.result`를 사용합니다. 이전 버전의 `guide.trigger`는 사용하지 않습니다.
 - 에디터 리비전은 `d6f3d73be958`입니다. Built-in Render Pipeline 2D, uGUI 2.7.0, Input System 6.7.0과 Windows x64 Mono를 사용합니다. 한글은 시스템 글꼴에 의존합니다.
-- 게임 버전은 0.14입니다. `Builds/v0.14/Test/`는 개발 빌드, `Builds/v0.14/Windows/`는 배포 빌드입니다. 배포용 ZIP은 `Builds/PhantomThief-v0.14-Windows-x64.zip`입니다. 빌드와 ZIP은 Git에서 제외합니다.
+- 게임 버전은 1.0.0입니다. Unity의 `PlayerSettings.bundleVersion`에서 빌드 경로를 정하고, 예고장 오른쪽 아래에 `Application.version`을 표시합니다. `Builds/v1.0.0/Test/`는 개발 빌드, `Builds/v1.0.0/Windows/`는 배포 빌드입니다. 배포용 ZIP은 `Builds/PhantomThief-v1.0.0-Windows-x64.zip`입니다. 빌드와 ZIP은 Git에서 제외합니다.
 
 ## 구현 내역
 
@@ -58,11 +58,11 @@ Unity 6000.7.1f1 LTS에서 이 저장소의 루트를 엽니다. Project 창에�
 | 재방문 | 케이스에서 두 자리 입력 후 보물방 입구와 정문에서 누락된 자료를 읽었습니다. 세 번째 자리로 복귀한 뒤 입력값, 빗금, 오답 메시지와 남은 기회를 확인했습니다. | 통과 |
 | 재도전 | 정문, 케이스와 천창에서 실패 후 재시도했습니다. 기회 3회, 자료·매뉴얼 이력과 의심 표시 유지, 루비 상태를 검사했습니다. | 통과 |
 | 새 게임 | 엔딩에서 초기화한 뒤 매뉴얼을 먼저 읽고 빈 조사 수첩으로 재방문 없이 다시 탈출했습니다. | 통과 |
-| 배포본 | 일반 빌드를 직접 실행하고 예고장의 해독 훈련을 눌러 첫 화면을 확인했습니다. 테스트 코드를 제외한 배포본 ZIP의 169개 파일을 원본과 SHA-256 해시로 대조했습니다. | 통과 |
+| 배포본 | 개발·배포 빌드에서 버전 1.0.0을 확인했습니다. 테스트 코드를 제외한 배포본 ZIP의 169개 파일을 원본과 SHA-256 해시로 대조했습니다. | 통과 |
 
 ### 기획서 06의 플레이 체크리스트
 
-기획서의 39개 항목을 모델 검사, Unity 자동 플레이와 화면 검토로 확인했습니다.
+v0.14에서 확인한 기획서 39개 항목의 동작을 유지합니다. v1.0.0에서는 기존 모델 검사와 자동 플레이를 다시 실행하고 예고장의 버전 표시도 확인했습니다.
 
 | 분류 | 검사한 항목 | 결과 |
 | --- | --- | --- |
@@ -75,9 +75,9 @@ Unity 6000.7.1f1 LTS에서 이 저장소의 루트를 엽니다. Project 창에�
 | 마지막 기회와 재도전 | 보물방 마지막 기회 성공, 케이스와 천창 재도전의 루비 소지 차이, 실패 화면 잠금 | 4개 통과 |
 | 탈출과 화면 | 첫 자리 0과 자동 엔딩, 연속 제출 차단, 처음부터, 두 해상도의 한글과 버튼 | 4개 통과 |
 
-자동 진행은 uGUI 클릭 판정과 가상 키보드를 사용했습니다. 배치 에디터는 640×480에서 실행했습니다. Windows 개발 빌드는 1280×720, 1920×1080에서 각각 화면 57장을 캡처했고 주요 장면을 육안으로 확인했습니다. 사람을 대상으로 한 난이도 평가는 진행하지 않았습니다.
+자동 진행은 uGUI 클릭 판정과 가상 키보드를 사용했습니다. 배치 에디터는 640×480에서 실행했습니다. Windows 개발 빌드는 1280×720, 1920×1080에서 각각 화면 57장을 캡처했습니다. 예고장의 버전 표시와 두 버튼의 위치를 확인했습니다. 사람을 대상으로 한 난이도 평가는 진행하지 않았습니다.
 
-Windows 개발 빌드 로그에 Direct3D 12 정보 큐 조회 진단 메시지가 남았습니다. 두 해상도에서 화면 캡처와 자동 플레이가 완료됐습니다. 배포본에서 직접 확인한 범위는 예고장과 훈련 진입까지입니다.
+Windows 개발 빌드 로그에 Direct3D 12 정보 큐 조회 진단 메시지가 남았습니다. 두 해상도에서 화면 캡처와 자동 플레이가 완료됐습니다. v1.0.0의 자동 플레이는 에디터와 개발 빌드에서 진행했습니다. 배포용 실행 파일은 빌드 결과, 버전 정보와 ZIP 무결성을 확인했습니다.
 
 ## 재현 방법
 
@@ -95,11 +95,11 @@ foreach ($mode in 'Development','Windows') {
 }
 foreach ($height in 720,1080) {
     $width = [int]($height * 16 / 9)
-    $out = Join-Path $PWD.Path "Logs\t14win$height"
+    $out = Join-Path $PWD.Path "Logs\v100win$height"
     New-Item -ItemType Directory -Force -Path $out | Out-Null
-    & '.\Builds\v0.14\Test\PhantomThief.exe' -screen-width $width -screen-height $height -screen-fullscreen 0 -museumTest -museumOutput $out -logFile "$out\run.log" | Out-Null
+    & '.\Builds\v1.0.0\Test\PhantomThief.exe' -screen-width $width -screen-height $height -screen-fullscreen 0 -museumTest -museumOutput $out -logFile "$out\run.log" | Out-Null
     if ($LASTEXITCODE -ne 0) { throw "Playthrough failed at $height" }
 }
 ```
 
-`MUSEUM_PLAYTEST`는 개발용 플레이어에만 지정합니다. 로컬 검증 로그는 `Logs/t14editor.log`, `Logs/t14win720Build.log`, `Logs/t14release.log`, `Logs/t14win720/run.log`, `Logs/t14win1080/run.log`에 있습니다.
+`MUSEUM_PLAYTEST`는 개발용 플레이어에만 지정합니다. 로컬 검증 로그는 `Logs/v100win720Build.log`, `Logs/v100release.log`, `Logs/v100win720/run.log`, `Logs/v100win1080/run.log`에 있습니다.

@@ -115,6 +115,7 @@ namespace PhantomThief
 
         private void CheckInvitation()
         {
+            Check(Shows("v" + Application.version), "Missing game version on the invitation");
             Check(game && State.Phase == GamePhase.Intro && !State.HasRuby && !State.ManualRead &&
                   Shows("해독 훈련") && Shows("바로 잠입") && !Visible("Training"), "Invitation choices");
             Target("Train");

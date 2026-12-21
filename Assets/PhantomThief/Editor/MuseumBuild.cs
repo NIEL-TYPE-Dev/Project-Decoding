@@ -40,7 +40,7 @@ namespace PhantomThief
         private static void Build(bool development)
         {
             OpenMuseum();
-            string folder = development ? "Builds/v0.14/Test" : "Builds/v0.14/Windows";
+            string folder = $"Builds/v{PlayerSettings.bundleVersion}/" + (development ? "Test" : "Windows");
             Directory.CreateDirectory(folder);
             var report = BuildPipeline.BuildPlayer(new BuildPlayerOptions
             {
