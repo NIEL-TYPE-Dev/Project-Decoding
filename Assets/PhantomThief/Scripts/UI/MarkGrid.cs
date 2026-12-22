@@ -96,7 +96,7 @@ namespace PhantomThief
             feedback = ui.Label(entry, "", 12, 342, 317, 91, 18, Coral, MiddleCenter, true);
             feedback.lineSpacing = 1.32f;
             backButton = ui.Secondary(root, "Back", game.Book.screenFlow.backLabel, 48, 606, 236, 68, back);
-            penalty = ui.Label(root, $"옥상 점검구 K-27    ·    오답 1회당 {game.Book.submit.penaltySeconds}초 차감",
+            penalty = ui.Label(root, $"옥상 점검구 K-27    ·    오답 시 공용 기회 1회와 {game.Book.submit.penaltySeconds}초 차감",
                 48, 606, 710, 68, 20, Coral, MiddleLeft, true).gameObject;
             submit = ui.ActionButton(root, "Submit", "", 891, 606, 341, 68, send, out submitLabel);
         }

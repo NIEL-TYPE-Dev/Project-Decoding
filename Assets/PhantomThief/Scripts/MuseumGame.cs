@@ -16,6 +16,7 @@ namespace PhantomThief
         private PuzzleView puzzle;
         private TrainingView training;
         private StoryView intro, ending;
+        private NewspaperView newspaper;
         private Keyboard keyboard;
         private InputActionMap navigation;
         private Chimes chimes;
@@ -60,7 +61,8 @@ namespace PhantomThief
             page = root.gameObject.AddComponent<CanvasGroup>();
             intro = new StoryView(ui, root, false, StartTraining, StartMission);
             training = new TrainingView(ui, root, Session, StartMission, chimes);
-            ending = new StoryView(ui, root, true, () => { Session.Restart(); ShowPage(); });
+            ending = new StoryView(ui, root, true);
+            newspaper = new NewspaperView(ui, root, () => { Session.Restart(); ShowPage(); });
             puzzle = new PuzzleView(ui, root, Session, Select, StartDecode, Submit,
                 Advance, () => { Session.Retry(); ShowPage(); },
                 chimes.Turn, chimes.Key);
@@ -143,6 +145,7 @@ namespace PhantomThief
         {
             if (Session.Phase != GamePhase.Intro && Session.Phase != GamePhase.Training) return;
             Session.StartGame();
+            clockSample = Time.unscaledTimeAsDouble;
             ShowPage();
         }
 
@@ -155,15 +158,15 @@ namespace PhantomThief
 
         private void StartDecode()
         {
+            UpdateClock();
             if (puzzle.Reading || !Session.StartDecode()) return;
+#if MUSEUM_PLAYTEST || UNITY_EDITOR
             if (Session.ClockRunning)
             {
-                clockSample = Time.unscaledTimeAsDouble;
-#if MUSEUM_PLAYTEST || UNITY_EDITOR
                 previousInput = clockSample;
                 firstSubmission = true;
-#endif
             }
+#endif
             puzzle.Refresh();
             chimes.Turn();
         }
@@ -207,7 +210,6 @@ namespace PhantomThief
 
         private void UpdateClock()
         {
-            if (!Session.ClockRunning) return;
             double now = Time.unscaledTimeAsDouble;
             bool expired = Session.Elapse(now - clockSample);
             clockSample = now;
@@ -216,7 +218,7 @@ namespace PhantomThief
                 puzzle.Refresh();
                 chimes.Patrol();
             }
-            else puzzle.ShowTime();
+            else if (Session.ClockRunning) puzzle.ShowTime();
         }
 
         private IEnumerator Escape()
@@ -224,6 +226,11 @@ namespace PhantomThief
             yield return new WaitForSecondsRealtime(2.4f);
             Session.FinishEscape();
             ShowPage();
+            yield return new WaitForSecondsRealtime(4f);
+            ending.Root.SetActive(false);
+            newspaper.Publish(Session.Evaluation);
+            chimes.Turn();
+            transition = StartCoroutine(Reveal());
         }
 
         private void ShowPage(bool animate = true)
@@ -235,6 +242,7 @@ namespace PhantomThief
             training.Root.SetActive(practice);
             if (practice) training.Begin();
             ending.Root.SetActive(end);
+            newspaper.Root.SetActive(false);
             puzzle.Root.SetActive(!start && !practice && !end);
             if (puzzle.Root.activeSelf) puzzle.Refresh();
             if (Session.PreparingEscape) StartCoroutine(puzzle.RevealHatch());

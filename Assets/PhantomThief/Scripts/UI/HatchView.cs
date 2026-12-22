@@ -64,7 +64,7 @@ namespace PhantomThief
 
             alarm = ui.Label(page, "", 646, 512, 586, 52, 18, Coral, MiddleCenter, true);
             var rules = game.Book.submit;
-            ui.Label(page, $"제한 시간 {rules.escapeSeconds}초   ·   오답 1회당 {rules.penaltySeconds}초 차감",
+            ui.Label(page, $"제한 시간 {rules.escapeSeconds}초   ·   오답 시 공용 기회 1회와 {rules.penaltySeconds}초 차감",
                 48, 597, 750, 44, 22, Gold, MiddleLeft, true);
             ui.Label(page, "해독 시작을 누르면 첫 자리의 표식이 펼쳐지고 시간이 흐릅니다.",
                 48, 641, 844, 42, 18, Muted);

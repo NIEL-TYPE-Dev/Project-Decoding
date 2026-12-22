@@ -14,6 +14,10 @@ namespace PhantomThief
         private readonly Random random;
         private readonly GameSession game;
         private readonly List<string> notes = new List<string>();
+        private readonly HashSet<(int stage, int hint)> hints = new HashSet<(int, int)>();
+        private int chances = 3;
+        private int wrongSubmissions;
+        private double playSeconds;
         private int crosses;
         private string action;
 
@@ -67,6 +71,8 @@ namespace PhantomThief
         private void Play()
         {
             var puzzles = game.Book.stages.Select(ModelTests.Snapshot).ToArray();
+            // Mix short, high-rank runs with repeated failures. All paths have a finite miss budget.
+            bool quickRun = random.Next(3) == 0;
             game.StartGame();
             bool manual = false;
             foreach (var stage in game.Book.stages.Take(4))
@@ -80,13 +86,13 @@ namespace PhantomThief
                     manual = true;
                 }
                 Inspect();
+                ReadHints();
 
-                int misses = random.Next(6);
+                int misses = quickRun ? random.Next(2) : random.Next(6);
                 for (int attempt = 0; attempt <= misses; attempt++)
                 {
                     bool win = attempt == misses;
                     int wrongRows = win || random.Next(2) == 0 ? 0 : random.Next(1, 8);
-                    int chances = 3 - attempt % 3;
                     if (stage.id == 4) game.RotateAppraisal(random.Next(2));
                     Choose(stage, wrongRows);
                     // ModelTests checks the version's guide trigger. Here we test its persistence.
@@ -98,12 +104,10 @@ namespace PhantomThief
                     if (wrongRows == 0) EditCode(decoded, !win);
                     else if (random.Next(3) == 0) EditCode(decoded, false);
                     else EditCode(stage.answer, random.Next(2) == 0);
-                    Check(game.Attempts == chances && !game.Elapse(60), "Unexpected cost before submission");
+                    Check(game.Attempts == chances && !Wait(random.Next(1, 91)), "Unexpected cost before submission");
                     action = $"submit (wrong rows mask {wrongRows}, expected win {win})";
                     long marks = Marks();
-                    if (!win) chances--;
-                    game.Submit();
-                    game.Submit();
+                    SubmitTwice(!win);
                     Check(ModelTests.Snapshot(game.Current) == puzzles[stage.id - 1], "Lock changed during an attempt");
                     Check(game.Attempts == chances && game.RemainingSeconds == 0 && !game.CanSubmit,
                         "Duplicate submission or wrong cost");
@@ -112,16 +116,17 @@ namespace PhantomThief
                     if (win)
                     {
                         Check(game.Phase == GamePhase.Unlocked && game.Input == stage.answer && !game.Decoding, "Unlock");
+                        Check(!Wait(random.Next(1, 11)), "Hatch clock running during unlock");
                         game.Next();
                         game.Next();
                     }
                     else if (chances == 0)
                     {
                         Check(game.Phase == GamePhase.Failed && !game.Decoding && game.Input == "", "Failed lock");
-                        action = "retry";
-                        game.Retry();
-                        CheckReset(stage.id, manual);
+                        ReplayFromGate(stage.id);
+                        manual = false;
                         Check(ModelTests.Snapshot(game.Current) == puzzles[stage.id - 1], "Retry changed the lock");
+                        ReadHints();
                     }
                     else
                     {
@@ -131,15 +136,24 @@ namespace PhantomThief
                     }
                 }
             }
-            PlayHatch(manual);
+            PlayHatch(manual, quickRun ? random.Next(2) : random.Next(13));
             action = "escape and restart";
             game.FinishEscape();
             Check(game.Phase == GamePhase.Ending && game.HasRuby, "Missing ending");
+            Check(!game.Elapse(60), "Clock running in ending");
+            CheckEvaluation();
+            double score = game.Evaluation.AdjustedSeconds;
+            string rank = score <= 360 ? "S" : score <= 420 ? "A" : score <= 480 ? "B" : score <= 540 ? "C" : "D";
+            Check(game.Evaluation.Rank == rank, "Wrong escape rank");
             for (int i = 0; i < 4; i++)
                 Check(ModelTests.Snapshot(game.Book.stages[i]) == puzzles[i], $"Lock {i + 1} changed before restart");
             puzzles[4] = ModelTests.Snapshot(game.Current);
             game.Restart();
             notes.Clear();
+            hints.Clear();
+            chances = 3;
+            wrongSubmissions = 0;
+            playSeconds = 0;
             crosses = 0;
             CheckReset(1, false, GamePhase.Intro);
             foreach (var stage in game.Book.stages)
@@ -152,20 +166,85 @@ namespace PhantomThief
             }
         }
 
-        private void PlayHatch(bool manual)
+        private void ReadHints()
+        {
+            action = "read hints";
+            int count = random.Next(game.AvailableHints + 1);
+            for (int i = 0; i < count; ++i)
+            {
+                hints.Add((game.Current.id, i));
+                game.ReadHint(i);
+                game.ReadHint(i);
+            }
+            CheckEvaluation();
+            Check(game.Attempts == chances, "Hint spent a chance");
+        }
+
+        private bool Wait(double seconds)
+        {
+            playSeconds += seconds;
+            return game.Elapse(seconds);
+        }
+
+        private void SubmitTwice(bool wrong)
+        {
+            if (wrong)
+            {
+                chances--;
+                wrongSubmissions++;
+            }
+            game.Submit();
+            game.Submit();
+            CheckEvaluation();
+        }
+
+        private void CheckEvaluation()
+        {
+            var result = game.Evaluation;
+            Check(result.PlaySeconds == playSeconds, "Play time miscounted");
+            Check(result.WrongSubmissions == wrongSubmissions, "Wrong submission miscounted");
+            Check(result.HintsRead == hints.Count, "Distinct hints miscounted");
+            Check(result.AdjustedSeconds == playSeconds + 20 * (wrongSubmissions + hints.Count),
+                "Wrong evaluation time");
+        }
+
+        // Recover without adding new random misses. This keeps even repeated hatch failures bounded.
+        private void ReplayFromGate(int destination)
+        {
+            action = "retry after third miss";
+            Check(!Wait(random.Next(1, 31)), "Clock running on failure screen");
+            game.Retry();
+            notes.Clear();
+            chances = 3;
+            crosses = 0;
+            CheckReset(1, false);
+            for (int id = 1; id < destination; ++id)
+            {
+                for (int row = 0; row < 3; ++row)
+                    game.Toggle(row, game.Current.correctCards[row][1] - '1');
+                Check(game.StartDecode(), "Cannot replay after retry");
+                foreach (char digit in ReadSelected()) game.Type(digit);
+                Check(!Wait(random.Next(1, 31)), "Clock running before hatch");
+                SubmitTwice(false);
+                Check(game.Phase == GamePhase.Unlocked, "Replay rejected correct marks");
+                game.Next();
+                CheckReset(id + 1, false);
+            }
+        }
+
+        private void PlayHatch(bool manual, int misses)
         {
             action = "prepare hatch";
             crosses = 0;
             CheckReset(5, manual);
             var puzzle = ModelTests.Snapshot(game.Current);
             string expired = null;
-            int misses = random.Next(13);
             for (int attempt = 0; attempt <= misses; ++attempt)
             {
                 if (game.PreparingEscape)
                 {
                     action = "wait for explicit start";
-                    Check(!game.Elapse(random.Next(1, 121)) && game.RemainingSeconds == 50, "Clock running too early");
+                    Check(!Wait(random.Next(1, 121)) && game.RemainingSeconds == 50, "Clock running too early");
                     Check(game.StartDecode() && game.ClockRunning && game.RemainingSeconds == 50, "Clock failed to start");
                 }
 
@@ -177,7 +256,7 @@ namespace PhantomThief
                 else EditCode(decoded, !win);
                 expired = null;
                 Check(game.RemainingSeconds == seconds && game.ManualRead == manual && game.HasRuby &&
-                    game.Notes.SequenceEqual(notes) && game.AvailableHints == 0 && game.Attempts == 0,
+                    game.Notes.SequenceEqual(notes) && game.AvailableHints == 0 && game.Attempts == chances,
                     "Hatch progress changed while editing");
                 long marks = Marks();
                 // Quarter-second steps keep fractional boundaries exact. End every seed with an escape.
@@ -185,23 +264,31 @@ namespace PhantomThief
                 if (win) elapsed = Math.Min(elapsed, seconds - 0.25);
                 action = $"hatch attempt {attempt + 1}, elapsed {elapsed}, expected win {win}";
                 seconds = Math.Max(0, seconds - elapsed);
-                Check(game.Elapse(elapsed) == (seconds == 0), "Clock expiry");
+                Check(Wait(elapsed) == (seconds == 0), "Clock expiry");
                 Check(!game.StartDecode() && game.RemainingSeconds == seconds, "Repeated start changed clock");
-                if (!win) seconds = Math.Max(0, seconds - 10);
-                game.Submit();
-                game.Submit();
+                bool wrong = !win && seconds > 0;
+                if (wrong) seconds = Math.Max(0, seconds - 10);
+                SubmitTwice(wrong);
                 Check(ModelTests.Snapshot(game.Current) == puzzle, "Hatch changed before retry");
-                Check(game.RemainingSeconds == seconds && !game.CanSubmit && game.HasRuby,
+                Check(game.Attempts == chances && game.RemainingSeconds == seconds && !game.CanSubmit && game.HasRuby,
                     "Duplicate hatch submission or wrong cost");
                 if (win)
                 {
                     Check(game.Phase == GamePhase.Unlocked && game.Input == decoded && !game.ClockRunning &&
                         !game.Elapse(50) && game.RemainingSeconds == seconds, "Escape failed or clock still running");
                 }
+                else if (chances == 0)
+                {
+                    Check(game.Phase == GamePhase.Failed && !game.Decoding && game.Input == "", "Hatch failure");
+                    ReplayFromGate(5);
+                    manual = false;
+                    Check(ModelTests.Snapshot(game.Current) == puzzle, "Exhaustion changed the hatch");
+                }
                 else if (seconds == 0)
                 {
                     Check(game.Phase == GamePhase.Failed && !game.Decoding && game.Input == "", "Hatch timeout");
                     action = "retry hatch";
+                    Check(!Wait(random.Next(1, 31)), "Hatch clock running after timeout");
                     game.Retry();
                     CheckReset(5, manual);
                     var next = ModelTests.Snapshot(game.Current);
@@ -263,7 +350,6 @@ namespace PhantomThief
 
                 game.SelectDigit(slot);
                 game.Backspace();
-                int chances = game.Attempts;
                 double seconds = game.RemainingSeconds;
                 game.Submit();
                 Check(game.Digit(slot) == "" && !game.CanSubmit && game.Decoding && game.Attempts == chances &&
@@ -345,7 +431,8 @@ namespace PhantomThief
 
         private void CheckReset(int stage, bool manual, GamePhase phase = GamePhase.Playing)
         {
-            ModelTests.CheckReset(game, stage, phase);
+            ModelTests.CheckReset(game, stage, phase, chances);
+            CheckEvaluation();
             Check(game.ManualRead == manual && game.Notes.SequenceEqual(notes) && Crosses() == crosses &&
                 Marks() == 0, "Reset lost or retained annotations");
         }

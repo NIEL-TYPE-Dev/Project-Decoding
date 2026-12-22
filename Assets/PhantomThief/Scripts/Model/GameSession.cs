@@ -9,6 +9,7 @@ namespace PhantomThief
     {
         private readonly List<string> notes = new List<string>();
         private readonly HashSet<string> observations = new HashSet<string>();
+        private readonly HashSet<int> failedStages = new HashSet<int>();
         private readonly int[] selected = new int[3];
         private readonly bool[,] crossed = new bool[3, 2];
         private readonly bool[,,] marked = new bool[3, 4, 4];
@@ -19,6 +20,7 @@ namespace PhantomThief
         private int stageIndex;
 
         public StageBook Book { get; private set; }
+        public EscapeEvaluation Evaluation { get; private set; }
         public TrainingSession Training { get; } = new TrainingSession();
         public Stage Current => Book.stages[stageIndex];
         public Stage Viewed { get; private set; }
@@ -34,7 +36,7 @@ namespace PhantomThief
         public bool HasRuby { get; private set; }
         public bool ManualRead { get; private set; }
         public bool Decoding { get; private set; }
-        public bool Retried { get; private set; }
+        public bool Retried => failedStages.Contains(Current.id);
 
         private bool Investigating => Phase == GamePhase.Playing && !IsTimed && !Decoding;
         public bool PreparingEscape => IsTimed && Phase == GamePhase.Playing && !Decoding;
@@ -146,6 +148,12 @@ namespace PhantomThief
                 ManualRead = true;
         }
 
+        public void ReadHint(int index)
+        {
+            if (index >= 0 && index < AvailableHints)
+                Evaluation.ReadHint(Current.id, index);
+        }
+
         public bool StartDecode()
         {
             if (!CanDecode) return false;
@@ -210,19 +218,19 @@ namespace PhantomThief
             }
 
             ClearInput();
-            if (IsTimed)
-            {
-                if (!Elapse(Book.submit.penaltySeconds))
-                    Feedback = "잠금이 풀리지 않습니다.";
-                return;
-            }
-
+            Evaluation.RecordMiss();
             Attempts--;
+            // A hatch penalty consumes countdown time, never extra play time.
+            if (IsTimed && ReduceCountdown(Book.submit.penaltySeconds)) return;
             if (Attempts == 0)
             {
                 Decoding = false;
                 Phase = GamePhase.Failed;
-                Feedback = Current.id == 2 ? "잠입 실패" : "잠금 해제 실패";
+                Feedback = IsTimed ? "탈출 실패" : Current.id == 2 ? "잠입 실패" : "잠금 해제 실패";
+            }
+            else if (IsTimed)
+            {
+                Feedback = "잠금이 풀리지 않습니다.";
             }
             else
             {
@@ -232,10 +240,18 @@ namespace PhantomThief
             }
         }
 
-        // Preparation and retries wait for an explicit start. Only the live grid can expire.
+        // Waiting between stages, reading and retrying all count toward the newspaper rank.
         public bool Elapse(double seconds)
         {
-            if (!ClockRunning || !(seconds > 0)) return false;
+            if (!(seconds > 0)) return false;
+            if (Phase == GamePhase.Playing || Phase == GamePhase.Failed ||
+                (Phase == GamePhase.Unlocked && !IsTimed))
+                Evaluation.Advance(seconds);
+            return ClockRunning && ReduceCountdown(seconds);
+        }
+
+        private bool ReduceCountdown(double seconds)
+        {
             RemainingSeconds = Math.Max(0, RemainingSeconds - seconds);
             if (RemainingSeconds > 0) return false;
 
@@ -263,7 +279,6 @@ namespace PhantomThief
             // The open case first exposes the hidden inclusion. Taking the ruby starts the alarm.
             if (Current.id == 4) HasRuby = true;
             stageIndex++;
-            Retried = false;
             Array.Clear(crossed, 0, crossed.Length);
             ResetPuzzle(GamePhase.Playing);
         }
@@ -271,13 +286,19 @@ namespace PhantomThief
         public void Retry()
         {
             if (Phase != GamePhase.Failed) return;
-            if (IsTimed)
+            if (Attempts == 0)
             {
-                var hatch = template.stages[stageIndex].CopyForPlay();
-                locks.Generate(hatch, template.stages[stageIndex], Current.answer);
-                Book.stages[stageIndex] = hatch;
+                // Unlock the third hint when this investigation is reached again.
+                if (!IsTimed) failedStages.Add(Current.id);
+                ResetMission(GamePhase.Playing);
+                return;
             }
-            Retried = true;
+
+            // Only a timeout with attempts remaining retries the hatch directly.
+            var hatch = template.stages[stageIndex].CopyForPlay();
+            locks.Generate(hatch, template.stages[stageIndex], Current.answer);
+            Book.stages[stageIndex] = hatch;
+            failedStages.Add(Current.id);
             ResetPuzzle(GamePhase.Playing);
         }
 
@@ -303,14 +324,22 @@ namespace PhantomThief
                     locks.Generate(next.stages[i], template.stages[i], Book?.stages[i].answer);
             }
             Book = next;
+            Evaluation = new EscapeEvaluation();
+            failedStages.Clear();
+            ResetMission(GamePhase.Intro);
+        }
+
+        private void ResetMission(GamePhase phase)
+        {
             stageIndex = 0;
+            Attempts = Book.submit.attempts;
             HasRuby = false;
-            Retried = false;
+            failedStages.Remove(5);
             ManualRead = false;
             notes.Clear();
             observations.Clear();
             Array.Clear(crossed, 0, crossed.Length);
-            ResetPuzzle(GamePhase.Intro);
+            ResetPuzzle(phase);
         }
 
         private void ClearInput()
@@ -324,7 +353,6 @@ namespace PhantomThief
             Phase = phase;
             Viewed = Current;
             Decoding = false;
-            Attempts = IsTimed ? 0 : Book.submit.attempts;
             RemainingSeconds = IsTimed ? Book.submit.escapeSeconds : 0;
             Array.Fill(selected, -1);
             Array.Clear(rotated, 0, rotated.Length);

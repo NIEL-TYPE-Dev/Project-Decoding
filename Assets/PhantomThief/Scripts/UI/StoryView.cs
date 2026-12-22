@@ -9,7 +9,7 @@ namespace PhantomThief
     {
         public readonly GameObject Root;
 
-        public StoryView(MuseumUI ui, Transform parent, bool ending, Action advance, Action skip = null)
+        public StoryView(MuseumUI ui, Transform parent, bool ending, Action advance = null, Action skip = null)
         {
             var page = Rect(parent, ending ? "Rooftop" : "Invitation", 0, 0, 1280, 720);
             Root = page.gameObject;
@@ -39,6 +39,7 @@ namespace PhantomThief
                 plinth.rectTransform.sizeDelta = new Vector2(534, 534 * 294f / 416);
                 plinth.Show(4, true, true);
                 Paragraph(ui, page, 521, "조금 전까지 루비가 놓여 있던 자리에는 둥근 달빛만 남았다.");
+                return;
             }
             else
             {
@@ -51,8 +52,7 @@ namespace PhantomThief
                 ui.Label(page, "v" + Application.version, left + 458, 601, 77, 64, 16, Muted, MiddleRight, false, ui.Mono);
             }
 
-            var button = ui.ActionButton(page, ending ? "Restart" : "Train", ending ? "처음부터" : "해독 훈련",
-                left, 601, 228, 64, advance, out var caption);
+            var button = ui.ActionButton(page, "Train", "해독 훈련", left, 601, 228, 64, advance, out var caption);
             caption.rectTransform.anchoredPosition += Vector2.left * 14;
             Stroke(button.transform, 183, 32, 24, 0, Ink, 2.5f);
             Stroke(button.transform, 190, 27.5f, 14, -43, Ink, 2.5f);

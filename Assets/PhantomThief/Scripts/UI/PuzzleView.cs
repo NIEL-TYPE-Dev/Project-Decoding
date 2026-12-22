@@ -56,11 +56,11 @@ namespace PhantomThief
             var icon = Box(book.transform, 23, 14, 19, 22, Night, 3, Gold, 1.5f);
             Box(icon.transform, 4, 1, 1.5f, 20, Gold);
             Box(icon.transform, 9, 6, 6, 2, Gold);
-            ruby = Rect(page, "Ruby", 790, 22, 138, 46).gameObject;
+            ruby = Rect(page, "Ruby", 613, 22, 138, 46).gameObject;
             Box(ruby.transform, 0, 0, 138, 46, Hex(0x381f36), 22, Hex(0x80445e), 1);
             Art(ruby.transform, 6, 1, 44, 44, 12);
             ui.Label(ruby.transform, "루비 보유", 52, -1, 85, 46, 17, Hex(0xffc2ce), MiddleLeft, true);
-            budget = ui.Label(page, "남은 기회", 1019, 21, 106, 46, 18, Muted, MiddleRight);
+            budget = ui.Label(page, "공용 기회", 965, 21, 160, 46, 18, Muted, MiddleRight);
             chances = ui.Label(page, "", 1140, 21, 92, 46, 25, Paper, MiddleRight, true, ui.Mono);
             timer = Box(page, 1044, 19, 188, 51, Hex(0x361f31), 10, Hex(0x9c525b), 1.4f).gameObject;
             timer.name = "EscapeTimer";
@@ -159,12 +159,13 @@ namespace PhantomThief
             }
             ruby.SetActive(game.HasRuby);
             if (!playing && overlay.Visible) overlay.Dismiss();
-            budget.gameObject.SetActive(!game.IsTimed);
-            chances.gameObject.SetActive(!game.IsTimed);
+            budget.text = game.IsTimed ? "공용 기회" : "전 단계 공용 기회";
+            budget.rectTransform.anchoredPosition = new Vector2(game.IsTimed ? 768 : 1045, -44);
+            chances.rectTransform.anchoredPosition = new Vector2(game.IsTimed ? 895 : 1186, -44);
             timer.SetActive(game.IsTimed);
             clockLabel.text = game.PreparingEscape ? "제한 시간" : "남은 시간";
             if (game.IsTimed) ShowTime();
-            chances.text = game.Attempts + " / 3";
+            chances.text = $"{game.Attempts} / {game.Book.submit.attempts}";
             chances.color = game.Attempts <= 1 ? Coral : Paper;
             book.gameObject.SetActive(playing && !game.IsTimed);
             investigation.SetActive(!game.Decoding);
@@ -233,9 +234,9 @@ namespace PhantomThief
             outcome.color = open ? Gold : Coral;
             SetWrapped(description, open ? stage.action : stage.id switch
             {
-                2 => "순찰 경비원의 발소리가 코앞까지 다가왔다.\n특별전 전시실에서 다시 시도할 수 있습니다.",
-                5 => "천장문이 열리기 전에 경비원이 들이닥쳤다.\n재도전하면 루비는 유지되고 암호는 바뀝니다.",
-                _ => "제출 기회를 모두 사용했습니다.\n이곳에서 다시 시도할 수 있습니다."
+                2 => "순찰 경비원의 발소리가 코앞까지 다가왔다.\n기회를 모두 썼습니다. 정문부터 다시 시작합니다.",
+                5 when game.Attempts > 0 => "천장문이 열리기 전에 경비원이 들이닥쳤다.\n루비와 남은 기회는 유지되고 암호는 바뀝니다.",
+                _ => "공용 기회를 모두 썼습니다.\n정문부터 다시 시작합니다. 탈출 평가는 이어집니다."
             });
             next.gameObject.SetActive(open && stage.id < 5);
             nextLabel.text = stage.nextLabel;

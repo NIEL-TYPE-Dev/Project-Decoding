@@ -142,6 +142,7 @@ namespace PhantomThief
             if (!hints.activeInHierarchy || index < 0 || index >= available) return;
             if (hintIndex != index) turn();
             hintIndex = index;
+            game.ReadHint(index);
             var lines = game.Current.hints;
             hintStep.text = $"추리 힌트    {index + 1} / {lines.Length}";
             SetWrapped(thought, lines[index].line);

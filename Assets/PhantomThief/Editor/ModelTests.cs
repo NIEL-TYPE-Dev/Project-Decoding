@@ -33,7 +33,8 @@ namespace PhantomThief
             CheckGuideAndEditing(new GameSession(book, FixedSeed));
             CheckProgression(new GameSession(book, FixedSeed));
             CheckEscapeClock(book);
-            Debug.Log("Phantom Thief model passed: optional training, 32 combinations and hatch across seeded runs, 512 inspection paths, 15 exploration targets, 5 stages, travel, guide, input, retries, escape timer, ending and restart.");
+            CheckEvaluation(book);
+            Debug.Log("Phantom Thief model passed: optional training, 32 combinations and hatch across seeded runs, 512 inspection paths, 15 exploration targets, 5 stages, travel, guide, input, shared attempts, retries, escape timer, ranks S-D, ending and restart.");
             return book;
         }
 
@@ -42,15 +43,21 @@ namespace PhantomThief
             var game = new GameSession(book, FixedSeed);
             Require(game.AvailableHints == 0, "Hint outside the investigation");
             game.StartGame();
-            for (int step = 1; step < id; ++step)
+            AdvanceTo(game, id);
+            return game;
+        }
+
+        private static void AdvanceTo(GameSession game, int id)
+        {
+            int attempts = game.Attempts;
+            for (int step = game.Current.id; step < id; ++step)
             {
                 SelectCorrect(game);
                 game.StartDecode();
                 Submit(game, game.Current.answer);
                 game.Next();
-                CheckReset(game, step + 1);
+                CheckReset(game, step + 1, attempts: attempts);
             }
-            return game;
         }
 
         private static void CheckHints(StageBook book)
@@ -69,16 +76,25 @@ namespace PhantomThief
                 {
                     var game = AtStage(book, stage.id);
                     Require(game.AvailableHints == 1 && !game.Retried, "Unexpected initial hint level");
-                    foreach (string id in required)
+                    void InspectClues()
                     {
-                        if (id == omitted) continue;
-                        game.Visit(book.Source(id).stage);
-                        if (game.IsAway) Require(game.AvailableHints == 0, "Hint on a revisit");
-                        game.Inspect(id);
-                        game.ReturnToLock();
+                        foreach (string id in required)
+                        {
+                            if (id == omitted) continue;
+                            game.Visit(book.Source(id).stage);
+                            if (game.IsAway) Require(game.AvailableHints == 0, "Hint on a revisit");
+                            game.Inspect(id);
+                            game.ReturnToLock();
+                        }
                     }
+                    InspectClues();
                     int expected = second.Contains(omitted) ? 1 : 2;
                     Require(game.AvailableHints == expected, $"Premature hint at {stage.id}");
+                    game.ReadHint(-1);
+                    game.ReadHint(expected);
+                    Require(game.Evaluation.HintsRead == 0, "A locked or invalid hint counted");
+                    for (int index = 0; index < expected; index++) game.ReadHint(index);
+                    Require(game.Evaluation.HintsRead == expected && game.Attempts == 3, "Initial hint cost");
                     SelectCorrect(game);
                     game.StartDecode();
                     Require(game.AvailableHints == 0, "Hint while decoding");
@@ -86,9 +102,18 @@ namespace PhantomThief
                     for (int i = 0; i < 3; ++i) Submit(game, WrongCode(game.Current));
                     Require(game.Phase == GamePhase.Failed && game.AvailableHints == 0, "Hint while failed");
                     game.Retry();
-                    Require(Snapshot(game.Current) == before, $"Retry changed stage {stage.id} marks or answer");
-                    Require(game.AvailableHints == (omitted == null ? 3 : expected),
+                    CheckReset(game, 1);
+                    Require(game.Notes.Count == 0 && game.Retried == (stage.id == 1), "Retry progress carried over");
+                    AdvanceTo(game, stage.id);
+                    Require(game.Retried && game.AvailableHints == 1 && Snapshot(game.Current) == before,
+                        $"Retry changed stage {stage.id} marks, answer or initial hint availability");
+                    InspectClues();
+                    int unlocked = omitted == null ? 3 : expected;
+                    Require(game.AvailableHints == unlocked,
                         $"Retry hint at {stage.id} without {omitted}");
+                    for (int index = 0; index < unlocked; index++) game.ReadHint(index);
+                    Require(game.Evaluation.HintsRead == unlocked && game.Attempts == 3,
+                        $"Re-reading hints charged twice on retry at {stage.id}");
                     SelectCorrect(game);
                     game.StartDecode();
                     Submit(game, game.Current.answer);
@@ -361,8 +386,7 @@ namespace PhantomThief
                 string context = $"Answer replay seed={seed} game={run} stage={i + 1}";
                 if (!game.IsTimed) SelectCorrect(game);
                 Require(game.Current.id == i + 1 && game.StartDecode(), context + " cannot decode");
-                int limit = game.IsTimed ? game.Book.submit.escapeSeconds / game.Book.submit.penaltySeconds
-                                         : game.Book.submit.attempts;
+                int limit = game.Attempts;
                 for (int attempt = 1; attempt <= limit; attempt++)
                 {
                     Type(game, first[i]);
@@ -373,9 +397,9 @@ namespace PhantomThief
                         Require(attempt == 1 && first[i] == game.Current.answer, context + " invalid unlock");
                         break;
                     }
-                    Require(i != 1 && (game.IsTimed
-                        ? game.RemainingSeconds == game.Book.submit.escapeSeconds - attempt * game.Book.submit.penaltySeconds
-                        : game.Attempts == limit - attempt), context + " wrong penalty or rejected storage address");
+                    Require(i != 1 && game.Attempts == limit - attempt && (!game.IsTimed ||
+                        game.RemainingSeconds == game.Book.submit.escapeSeconds - attempt * game.Book.submit.penaltySeconds),
+                        context + " wrong penalty or rejected storage address");
                 }
                 if (game.Phase == GamePhase.Failed)
                 {
@@ -772,7 +796,7 @@ namespace PhantomThief
             game.Retry();
             CheckReset(game, 1);
             SelectCorrect(game);
-            Require(game.ManualRead && game.StartDecode() && game.Decoding, "Manual after retry");
+            Require(!game.ManualRead && game.StartDecode() && game.Decoding, "Manual after retry");
         }
 
         private static void CheckProgression(GameSession game)
@@ -823,7 +847,7 @@ namespace PhantomThief
             Require(game.Phase == GamePhase.Unlocked && game.Selected(0) == 0 && game.Input == gateCode, "Unlocked input");
             game.Next();
             game.Next();
-            CheckReset(game, 2);
+            CheckReset(game, 2, attempts: 1);
             Require(!game.IsCrossed(0, 0) && game.Notes.SequenceEqual(new[] { "shift" }), "Unexpected record on clear");
 
             CheckShipment(game);
@@ -899,8 +923,20 @@ namespace PhantomThief
         {
             game.Inspect("plaques");
             game.Inspect("cart");
-            Require(!game.Elapse(120) && game.Attempts == 3 && game.Notes.SequenceEqual(new[] { "shift", "plaques" }),
+            Require(!game.Elapse(120) && game.Attempts == 1 && game.Notes.SequenceEqual(new[] { "shift", "plaques" }),
                 "Cart must not collect its notices or start a clock");
+
+            // Two gate errors leave only one chance in the exhibition.
+            SelectCorrect(game);
+            game.StartDecode();
+            Submit(game, "2068");
+            Require(game.Phase == GamePhase.Failed && game.Feedback == "잠입 실패" && game.Attempts == 0,
+                "Patrol missed a cumulative third error");
+            game.Retry();
+            CheckReset(game, 1);
+            Require(!game.Retried && !game.ManualRead && game.Notes.Count == 0, "Stale investigation after patrol");
+            AdvanceTo(game, 2);
+            Require(game.Retried, "Patrol retry flag absent in the exhibition");
 
             // A valid trip for the sapphire must not unlock the ruby's storage location.
             var stage = game.Current;
@@ -923,32 +959,34 @@ namespace PhantomThief
             Require(game.Phase == GamePhase.Failed && game.Feedback == "잠입 실패" && game.Attempts == 0,
                 "Patrol failure on third miss");
             game.Retry();
-            CheckReset(game, 2);
-            Require(game.IsCrossed(0, 0) && game.Notes.SequenceEqual(new[] { "shift", "plaques" }),
-                "Patrol retry lost notes or crosses");
+            CheckReset(game, 1);
+            Require(!game.IsCrossed(0, 0) && game.Notes.Count == 0 && game.Evaluation.WrongSubmissions == 6,
+                "Patrol retry must clear clues and keep six wrong submissions");
+            game.ReadManual();
+            game.Inspect("shift");
+            AdvanceTo(game, 2);
+            game.Inspect("plaques");
             SelectCorrect(game);
             game.StartDecode();
-            Submit(game, "0000");
-            Submit(game, "0000");
             Submit(game, "2067");
-            Require(game.Phase == GamePhase.Unlocked && game.Attempts == 1 && game.Input == "2067",
-                "Correct last attempt and room 06");
+            Require(game.Phase == GamePhase.Unlocked && game.Attempts == 3 && game.Input == "2067",
+                "Correct location with room 06 must preserve attempts");
         }
 
         private static void CheckCase(GameSession game)
         {
-            CheckReset(game, 4);
+            CheckReset(game, 4, attempts: 2);
             game.Toggle(0, 0);
             game.Toggle(1, 0);
             game.Toggle(2, 1);
             game.StartDecode();
             var puzzle = Snapshot(game.Current);
             Submit(game, puzzle.answer);
-            Require(game.Decoding && game.Attempts == 2 && !game.HasRuby, "Wrong sensor with correct code");
+            Require(game.Decoding && game.Attempts == 1 && !game.HasRuby, "Wrong sensor with correct code");
             game.BackToInvestigation();
             Require(!string.IsNullOrEmpty(game.Feedback), "Returning to the records dismissed the wrong sensor message");
             game.Toggle(1, 1);
-            Require(game.Feedback == "" && game.Attempts == 2, "Replacing a sensor must dismiss feedback and keep the penalty");
+            Require(game.Feedback == "" && game.Attempts == 1, "Replacing a sensor must dismiss feedback and keep the penalty");
             game.ToggleCross(1, 0);
             game.StartDecode();
             int marked = MarkPrinted(game, 1);
@@ -997,12 +1035,11 @@ namespace PhantomThief
                 "Only the opened handling notice should be recorded");
             game.ReturnToLock();
             game.StartDecode();
-            Require(!game.IsAway && game.Current.id == 4 && game.Attempts == 2 && game.IsRotated(1) &&
+            Require(!game.IsAway && game.Current.id == 4 && game.Attempts == 1 && game.IsRotated(1) &&
                 game.Position == 2 && game.Input == prefix && game.IsCrossed(1, 0) && game.IsMarked(1, 0, marked) &&
                 game.Selected(1) == 1 && game.Feedback == "", "Return from cart after rotation");
             Require(Snapshot(game.Current) == puzzle, "Revisiting the cart changed the case lock");
             Submit(game, WrongCode(game.Current).Substring(2));
-            Submit(game, "7DB3");
             game.Visit(1);
             game.Toggle(1, 0);
             game.ToggleCross(1, 0);
@@ -1015,8 +1052,11 @@ namespace PhantomThief
                 game.Selected(1) == 1 && game.Input == "" && game.IsMarked(1, 0, marked) && !game.HasRuby &&
                 !game.IsAway, "Failed case must remain locked");
             game.Retry();
-            CheckReset(game, 4);
-            Require(game.IsCrossed(1, 0) && game.Notes.Count == before + 2 && game.ManualRead, "Retry preservation");
+            CheckReset(game, 1);
+            Require(!game.IsCrossed(1, 0) && game.Notes.Count == 0 && !game.ManualRead &&
+                game.Evaluation.WrongSubmissions == 9, "Case retry must clear progress and preserve evaluation");
+            AdvanceTo(game, 4);
+            Require(Snapshot(game.Current) == puzzle && game.Retried, "Case changed on retry");
             SelectCorrect(game);
             game.StartDecode();
             Submit(game, puzzle.answer);
@@ -1045,43 +1085,154 @@ namespace PhantomThief
                 game.IsMarked(2, 0, c), "Clearing one digit changed the first digit");
             Submit(game, "38"); // Complete the old hatch code.
             game.Submit();
-            Require(game.RemainingSeconds == 40 && game.Input == "" && game.Position == 0 &&
+            Require(game.RemainingSeconds == 40 && game.Attempts == 2 && game.Input == "" && game.Position == 0 &&
                 game.IsMarked(0, 0, a) && !game.StartDecode(), "Duplicate penalty or lost scratch marks");
             Submit(game, WrongCode(game.Current));
-            Require(game.RemainingSeconds == 30, "Second penalty");
+            Require(game.RemainingSeconds == 30 && game.Attempts == 1, "Second penalty");
             Submit(game, WrongCode(game.Current));
-            Require(game.RemainingSeconds == 20 && game.Attempts == 0 && game.ClockRunning,
-                "Third miss must deduct ten seconds without ending the run");
-            Submit(game, WrongCode(game.Current));
-            Require(game.RemainingSeconds == 10 && game.Decoding && Snapshot(game.Current) == hatch,
-                "A miss changed the lock or applied an incorrect penalty");
-            Submit(game, WrongCode(game.Current));
-            CheckExpired(game);
+            Submit(game, hatch.answer);
+            Require(game.RemainingSeconds == 20 && game.Attempts == 0 && !game.ClockRunning &&
+                game.Phase == GamePhase.Failed && Snapshot(game.Current) == hatch && game.Evaluation.WrongSubmissions == 3,
+                "Third miss must block further submissions despite time remaining");
+            game.Retry();
+            CheckReset(game, 1);
+            Require(!game.HasRuby && game.Evaluation.WrongSubmissions == 3, "Hatch exhaustion did not restart at gate");
 
             foreach (double remaining in new[] { 10.0, 9.5 })
             {
+                game = AtStage(book, 5);
                 Require(game.StartDecode() && !game.Elapse(50 - remaining), "Clock before penalty");
                 MarkPrinted(game, 1);
                 Submit(game, WrongCode(game.Current));
-                CheckExpired(game);
+                CheckExpired(game, 2);
             }
 
+            game = AtStage(book, 5);
             Require(game.StartDecode() && !game.Elapse(39), "Clock before 11s penalty");
             Submit(game, WrongCode(game.Current));
-            Require(game.Decoding && game.RemainingSeconds == 1, "11s penalty boundary");
+            Require(game.Decoding && game.RemainingSeconds == 1 && game.Attempts == 2, "11s penalty boundary");
             Type(game, game.Current.answer);
             Require(game.CanSubmit && game.Elapse(1) && !game.Elapse(1), "Expiry must trigger exactly once");
-            CheckExpired(game);
+            CheckExpired(game, 2);
 
             string expired = game.Current.answer;
             Require(game.StartDecode() && game.Elapse(51), "Natural expiry without submission");
-            CheckExpired(game);
+            CheckExpired(game, 2);
             Require(game.StartDecode(), "Hatch retry did not start");
             Submit(game, expired);
-            Require(game.RemainingSeconds == 40 && !game.Elapse(39.875), "The expired code unlocked the hatch");
+            Require(game.RemainingSeconds == 40 && game.Attempts == 1 && !game.Elapse(39.875),
+                "The expired code unlocked the hatch");
             Submit(game, game.Current.answer);
             Require(game.Phase == GamePhase.Unlocked && !game.ClockRunning && !game.Elapse(1) &&
-                game.RemainingSeconds == 0.125, "A correct code with time left must stop the clock");
+                game.RemainingSeconds == 0.125 && game.Attempts == 1 && game.Evaluation.WrongSubmissions == 2,
+                "A correct code with time left must stop the clock without taking the final attempt");
+        }
+
+        private static void CheckEvaluation(StageBook book)
+        {
+            // Each adjusted-time boundary is inclusive. Verify payouts after an actual escape.
+            var awards = new[]
+            {
+                ("S", "전설의 괴도", 100_000_000),
+                ("A", "세기의 괴도", 70_000_000),
+                ("B", "숙련된 괴도", 50_000_000),
+                ("C", "신참 괴도", 30_000_000),
+                ("D", "어설픈 괴도", 10_000_000)
+            };
+            void CheckRank(double seconds, int misses, int hints, int award)
+            {
+                var run = AtStage(book, 1);
+                run.Elapse(seconds);
+                if (hints == 1)
+                {
+                    run.ReadHint(0);
+                    run.ReadHint(0);
+                }
+                SelectCorrect(run);
+                run.StartDecode();
+                for (int i = 0; i < misses; i++) Submit(run, WrongCode(run.Current));
+                Submit(run, run.Current.answer);
+                run.Next();
+                FinishFromMarks(run, null);
+                var result = run.Evaluation;
+                Require(result.PlaySeconds == seconds && result.WrongSubmissions == misses && result.HintsRead == hints &&
+                    result.AdjustedSeconds == seconds + 20 * (misses + hints) && run.Attempts == 3 - misses &&
+                    (result.Rank, result.Title, result.Bounty) == awards[award],
+                    $"Incorrect rank or bounty at {seconds}s + {misses} misses + {hints} hints");
+            }
+            for (int i = 0; i < 4; ++i)
+            {
+                int limit = 360 + 60 * i;
+                CheckRank(limit, 0, 0, i);
+                CheckRank(limit + 0.125, 0, 0, i + 1);
+                CheckRank(limit + 1, 0, 0, i + 1);
+            }
+            CheckRank(320, 1, 1, 0);
+            CheckRank(350, 0, 1, 1);
+            CheckRank(390, 1, 0, 1);
+            CheckRank(390, 1, 1, 2);
+            CheckRank(470, 0, 0, 2);
+            CheckRank(500, 1, 1, 3);
+            CheckRank(510, 2, 1, 4);
+
+            // A single evaluation spans an expired countdown and a complete return to the gate.
+            var game = new GameSession(book, FixedSeed);
+            game.Elapse(90);
+            game.StartTraining();
+            game.Training.Type('0');
+            game.Training.Submit();
+            game.Elapse(90);
+            game.StartGame();
+            Require(game.Evaluation.AdjustedSeconds == 0, "Invitation or practice affected rank");
+            game.ReadManual();
+            game.Inspect("shift");
+            game.Elapse(100);
+            for (int stage = 1; stage <= 2; ++stage)
+            {
+                game.ReadHint(0);
+                game.ReadHint(0);
+                SelectCorrect(game);
+                game.StartDecode();
+                Submit(game, WrongCode(game.Current));
+                Submit(game, game.Current.answer);
+                game.Elapse(2);
+                game.Next();
+                CheckReset(game, stage + 1, attempts: 3 - stage);
+            }
+            AdvanceTo(game, 5);
+            game.ReadHint(0);
+            game.Elapse(15);
+            Require(game.Evaluation.PlaySeconds == 119 && game.Evaluation.HintsRead == 2 &&
+                game.Evaluation.WrongSubmissions == 2 && game.Evaluation.AdjustedSeconds == 199 &&
+                game.Attempts == 1 && game.RemainingSeconds == 50, "Shared attempts or hint identities");
+            Require(game.StartDecode() && game.Elapse(50), "Hatch timeout with one attempt left");
+            game.Retry();
+            CheckReset(game, 5, attempts: 1);
+            Require(game.Evaluation.AdjustedSeconds == 249, "Timeout charged a miss or reset the evaluation");
+            Require(game.StartDecode() && !game.Elapse(40), "Final ten seconds");
+            Submit(game, WrongCode(game.Current));
+            Require(game.Phase == GamePhase.Failed && game.Attempts == 0 && game.RemainingSeconds == 0 &&
+                game.Evaluation.PlaySeconds == 209 && game.Evaluation.AdjustedSeconds == 309,
+                "Simultaneous exhaustion must cost one miss and no additional evaluation time");
+            game.Elapse(6);
+            game.Retry();
+            CheckReset(game, 1);
+            game.ReadHint(0);
+            game.Elapse(45);
+            AdvanceTo(game, 5);
+            game.StartDecode();
+            Submit(game, game.Current.answer);
+            game.Elapse(12);
+            game.FinishEscape();
+            game.Elapse(15);
+            Require(game.Phase == GamePhase.Ending && game.Evaluation.PlaySeconds == 260 &&
+                game.Evaluation.WrongSubmissions == 3 && game.Evaluation.HintsRead == 2 &&
+                game.Evaluation.AdjustedSeconds == 360 && game.Evaluation.Rank == "S",
+                "Retry history lost, hint charged twice, or time continued after escape");
+            game.Restart();
+            CheckReset(game, 1, GamePhase.Intro);
+            Require(game.Evaluation.PlaySeconds == 0 && game.Evaluation.HintsRead == 0 &&
+                game.Evaluation.WrongSubmissions == 0, "New game retained evaluation history");
         }
 
         private static void CheckHatchRestrictions(GameSession game)
@@ -1101,37 +1252,43 @@ namespace PhantomThief
                 game.AvailableHints == 0, "Investigation controls accessible at hatch");
         }
 
-        private static void CheckHatchPreparation(GameSession game)
+        private static void CheckHatchPreparation(GameSession game, int attempts = 3)
         {
             CheckHatchRestrictions(game);
             game.ToggleMark(0, 0, 0);
             game.SelectDigit(3);
             Submit(game, game.Current.answer);
-            Require(!game.Elapse(120) && !game.IsMarked(0, 0, 0) && !game.IsMarked(1, 0, 2),
-                "Preparation allowed input, retained marks or consumed time");
-            CheckReset(game, 5);
+            double previous = game.Evaluation.PlaySeconds;
+            Require(!game.Elapse(120) && !game.IsMarked(0, 0, 0) && !game.IsMarked(1, 0, 2) &&
+                game.Evaluation.PlaySeconds == previous + 120,
+                "Preparation must count towards evaluation while the hatch timer waits");
+            CheckReset(game, 5, attempts: attempts);
         }
 
-        private static void CheckExpired(GameSession game)
+        private static void CheckExpired(GameSession game, int attempts)
         {
             game.Submit();
             game.Visit(1);
             game.FinishEscape();
             Require(game.Phase == GamePhase.Failed && game.RemainingSeconds == 0 && game.Feedback == "탈출 실패" &&
                 !game.IsAway && !game.ClockRunning && !game.Decoding && !game.CanSubmit && !game.StartDecode() &&
-                game.Input == "" && game.HasRuby, "Hatch timeout must block further actions");
+                game.Input == "" && game.HasRuby && game.Attempts == attempts,
+                "Hatch timeout must block further actions without charging a miss");
             var previous = game.Book.stages.Select(Snapshot).ToArray();
+            double score = game.Evaluation.AdjustedSeconds;
             game.Retry();
             var next = Snapshot(game.Current);
+            Require(game.Retried && game.Evaluation.AdjustedSeconds == score && game.Attempts == attempts,
+                "Timeout retry must preserve attempts and evaluation");
             Require(next.answer != previous[4].answer && next.answer != "0E38" && next.marks != previous[4].marks &&
                 game.Book.stages.Take(4).Select(Snapshot).SequenceEqual(previous.Take(4)), "Retry must reroll only the hatch");
             CheckRecords(game.Book);
-            CheckHatchPreparation(game);
+            CheckHatchPreparation(game, attempts);
         }
 
-        internal static void CheckReset(GameSession game, int id, GamePhase phase = GamePhase.Playing)
+        internal static void CheckReset(GameSession game, int id, GamePhase phase = GamePhase.Playing, int attempts = 3)
         {
-            Require(game.Phase == phase && game.Current.id == id && game.Attempts == (id == 5 ? 0 : 3) &&
+            Require(game.Phase == phase && game.Current.id == id && game.Attempts == attempts &&
                 game.IsTimed == (id == 5) && game.RemainingSeconds == (id == 5 ? 50 : 0) &&
                 !game.ClockRunning && game.PreparingEscape == (id == 5) && game.CanDecode == (id == 5) &&
                 (id != 5 || game.AvailableHints == 0 && !game.CanExplore) &&

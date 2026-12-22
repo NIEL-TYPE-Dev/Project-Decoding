@@ -92,6 +92,7 @@ namespace PhantomThief
                 case 16: SensorDetail(); break;
                 case 17: PlaqueDetail(); break;
                 case 18: RailDetail(); break;
+                case 19: WantedPortrait(); break;
             }
             mesh = null;
         }
@@ -1274,6 +1275,38 @@ namespace PhantomThief
             Line(Gold, 218, 136, 214, 146, 3);
             Ruby(205, 136, 11);
             Quad(Ink, 191, 137, 215, 140, 210, 146, 196, 144);
+        }
+
+        void WantedPortrait()
+        {
+            // Two-colour newspaper print of the same masked figure as the invitation.
+            const int paper = 0xefe2bd, red = 0x9d293c;
+            Box(Shadow, 0, 0, 416, 294, 0x414051);
+            for (int y = 5; y < 294; y += 7)
+                Line(paper, 0, y, 416, y, 1, 38);
+            Place(48, 0, 1, .76f);
+            Disc(paper, 160, 174, 153);
+            Ring(paper, 160, 174, 162, 2);
+            Spark(8, 47, 12, paper);
+            Spark(290, 60, 9, paper);
+            Spark(324, 236, 14, paper);
+            Spark(301, 256, 6, paper);
+            // High collar, shoulders and the tails of the scarf in the foreground.
+            Quad(Ink, 108, 237, 242, 232, 210, 277, 139, 283);
+            Quad(Ink, 110, 239, 189, 249, 285, 294, 40, 294);
+            Tri(Blue, 185, 263, 210, 260, 248, 294);
+            Place(26, -130, 1.32f, .90f);
+            TopHat();
+            Place();
+            Quad(Ink, 33, 151, 178, 191, 259, 294, 95, 294);
+            Tri(Navy, 41, 156, 158, 190, 119, 224);
+            Line(Gold, 34, 152, 161, 186, 2);
+            Quad(Ink, 125, 212, 202, 238, 170, 294, 1, 294);
+            Quad(red, 0, 198, 81, 205, 158, 249, 0, 216);
+            Tri(red, 0, 253, 64, 223, 166, 240);
+            Quad(red, 119, 204, 215, 218, 265, 263, 135, 236);
+            Tri(0xe05152, 122, 208, 208, 221, 238, 244);
+            Spark(212, 236, 14, Light);
         }
 
         void TopHat()

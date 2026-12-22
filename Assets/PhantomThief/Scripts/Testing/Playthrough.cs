@@ -2,6 +2,7 @@
 using System;
 using System.Collections;
 using System.Collections.Generic;
+using System.Globalization;
 using System.IO;
 using UnityEngine;
 using UnityEngine.EventSystems;
@@ -22,6 +23,8 @@ namespace PhantomThief
         private int round = 1, rounds = 1;
         private Exception failure;
         private readonly string[] firstAnswers = new string[5];
+        private readonly HashSet<(int stage, int hint)> hints = new HashSet<(int, int)>();
+        private int chances = 3, wrong;
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.BeforeSceneLoad)]
         private static void Install()
@@ -136,6 +139,9 @@ namespace PhantomThief
             Click("Restart");
             yield return Settle();
             openedManual = false;
+            chances = 3;
+            wrong = 0;
+            hints.Clear();
             CheckInvitation();
             foreach (var stage in State.Book.stages)
                 Check(stage.id == 2 ? stage.answer == "2067" : stage.answer != previous[stage.id - 1],
@@ -144,6 +150,8 @@ namespace PhantomThief
 
         private void CheckInvitation()
         {
+            CheckEvaluation();
+            Check(State.Evaluation.PlaySeconds == 0 && !Visible("Newspaper"), "Ending leaked into invitation");
             Check(Shows("v" + Application.version), "Missing game version on the invitation");
             Check(game && State.Phase == GamePhase.Intro && !State.HasRuby && !State.ManualRead && State.RemainingSeconds == 0 && !Visible("EscapeTimer") &&
                   Shows("해독 훈련") && Shows("바로 잠입") && !Visible("Training"), "Invitation choices");
@@ -166,7 +174,11 @@ namespace PhantomThief
                 else
                 {
                     yield return Snapshot($"0{id}-field");
-                    if (id == 2) yield return Exhibition();
+                    if (id == 2)
+                    {
+                        yield return Patrol();
+                        yield return Exhibition();
+                    }
                     if (id == 3) yield return Vault();
                     if (id == 4) yield return Appraisals();
                     var cardPoint = Target("A2");
@@ -179,25 +191,8 @@ namespace PhantomThief
                         Check(Shows("보관 위치 확인"), "Missing location action");
                         string location = ReadCode();
                         Check(location == "2067", "The museum location must stay fixed");
-                        string wrong = Mistype(location);
-                        for (int i = 2; i >= 0; i--)
-                        {
-                            Type(wrong);
-                            Click("Submit");
-                            if (i > 0) CheckMiss(i);
-                        }
-                        yield return null;
-                        Check(State.Phase == GamePhase.Failed && Shows("잠입 실패"), "Missing patrol");
-                        yield return Snapshot("02-patrol");
-                        Click("Retry");
-                        yield return null;
-                        CheckFresh(2, true);
-                        Choose(2);
-                        yield return EnterDecode();
-                        Check(ReadCode() == location, "Patrol changed the location");
-                        Miss(2, wrong);
+                        Miss(2, Mistype(location));
                         yield return Snapshot("02-wrong");
-                        Miss(1, wrong);
                     }
                     if (id == 4) yield return FailAndRetry(cardPoint);
                 }
@@ -217,7 +212,7 @@ namespace PhantomThief
                 CheckSubmit(true);
                 Check(State.Input == code, $"Typed value in stage {id}");
                 yield return Snapshot($"0{id}-playing");
-                Vector2 submitted = Click("Submit");
+                Vector2 submitted = Submit();
                 if (id == 5) ClickBlocked(submitted);
                 yield return Settle();
                 Type("0");
@@ -234,23 +229,47 @@ namespace PhantomThief
                     Click("Next");
                     if (id == 4)
                         Check(State.IsTimed && State.HasRuby && State.RemainingSeconds == 50 && Visible("EscapeTimer") &&
-                              Shows("00:50") && Shows("경보 발생") && !Shows("남은 기회"), "Taking the ruby");
+                              Shows("00:50") && Shows("경보 발생") && Shows($"{chances} / 3"), "Taking the ruby");
                 }
             }
 
-            yield return WaitForEnding();
-            yield return Snapshot("06-ending");
+            yield return WaitForEnding(1);
         }
 
-        private IEnumerator WaitForEnding()
+        private IEnumerator WaitForEnding(int gameNumber)
         {
+            double finish = State.Evaluation.PlaySeconds;
             float deadline = Time.realtimeSinceStartup + 8;
             while (State.Phase != GamePhase.Ending && Time.realtimeSinceStartup < deadline) yield return null;
             Check(State.Phase == GamePhase.Ending && State.HasRuby, "Automatic escape");
-            Check(Visible("MoonlitPlinth") && Shows("둥근 달빛만 남았다"), "Missing epilogue");
+            Check(Visible("MoonlitPlinth") && Shows("둥근 달빛만 남았다") && Shows("루비 획득 · 탈출 성공") &&
+                  !Visible("Restart") && !Visible("Newspaper"), "Missing epilogue or premature newspaper");
             CheckNoTravel();
             yield return Settle();
+            if (gameNumber == 1) yield return Snapshot("06-ending");
+            deadline = Time.realtimeSinceStartup + 8;
+            while (!Visible("Newspaper") && Time.realtimeSinceStartup < deadline) yield return null;
+            yield return Settle();
+            Check(State.Phase == GamePhase.Ending && !Visible("MoonlitPlinth") && Visible("Newspaper") &&
+                  Shows("DAILY NEWS") && Shows("WANTED") && Shows("처음부터") &&
+                  !Visible("EscapeTimer") && !Shows("플레이 시간") && !Shows("평가 시간"), "Newspaper layout");
+            CheckNoTravel();
+            CheckEvaluation();
+            var result = State.Evaluation;
+            Check(finish > 0 && result.PlaySeconds == finish, "Clock ran through the ending");
+            double seconds = result.AdjustedSeconds;
+            string expectedRank = seconds <= 360 ? "S" : seconds <= 420 ? "A" :
+                                  seconds <= 480 ? "B" : seconds <= 540 ? "C" : "D";
+            string Printed(string name) => Compact(GameObject.Find(name)?.GetComponent<Text>()?.text ?? "");
+            Check(result.Rank == expectedRank && Printed("NewspaperRank") == Compact(expectedRank + " RANK") &&
+                  Printed("NewspaperTitle") == Compact(result.Title) &&
+                  Printed("NewspaperBounty") == "₩" + result.Bounty.ToString("N0", CultureInfo.InvariantCulture),
+                $"Incorrect newspaper for {seconds:F2}s, expected {expectedRank}/{result.Title}/{result.Bounty}");
+            foreach (var grade in EscapeEvaluation.Grades)
+                Check(Shows(grade.title), "Missing newspaper grade " + grade.rank);
+            Debug.Log($"[Newspaper] game={gameNumber} rank={result.Rank} misses={wrong} hints={hints.Count}");
             Target("Restart");
+            yield return Snapshot($"{gameNumber + 5:D2}-newspaper");
         }
 
         private static WaitForSecondsRealtime Settle() => new WaitForSecondsRealtime(.35f);
@@ -272,9 +291,10 @@ namespace PhantomThief
             if (byKeyboard) yield return PressKey(Key.Enter);
             else Click("Train");
             yield return Settle();
+            Check(State.Evaluation.PlaySeconds == 0, "Practice should not count toward the rank");
             Check(State.Phase == GamePhase.Training && Visible("Training") && !Visible("Puzzle") &&
                   !Visible("Book") && !Visible("A1") && !Visible("Submit") && !Visible("Digit-0") &&
-                  !Shows("남은 기회") && !Shows("1 / 5") && !Visible("StartMission"), "Practice only");
+                  !Shows("공용 기회") && !Shows("1 / 5") && !Visible("StartMission"), "Practice only");
             CheckNoTravel();
             CheckPracticeInput("");
             Check(Shows(HexLegend) && Shows("금색 테두리의 8 두 개를 눌러 봐") &&
@@ -370,6 +390,7 @@ namespace PhantomThief
                   Shows("됐어. 실전에선 이렇게 한 자리씩 네 번이면 돼") && Shows("잠입 시작"),
                 "Practice success must wait for the player");
             yield return Snapshot(withoutMarks ? "09-direct-success" : "00-success");
+            Check(State.Evaluation.PlaySeconds == 0, "Practice success started evaluation early");
             Click("StartMission");
         }
 
@@ -399,6 +420,7 @@ namespace PhantomThief
             Click("PracticeMark-1-0");
             Check(Shows("합이 10 이상이면"), "Marking the ones before the eights left a stale hint");
             Type("9");
+            Check(State.Evaluation.PlaySeconds == 0, "Practice mistakes started evaluation early");
             Click("SkipTraining");
             yield return Settle();
             CheckFresh(1);
@@ -444,7 +466,7 @@ namespace PhantomThief
                 if (id < 5) Click("Next");
             }
             Check(neededNewAnswer, $"First game's answers opened all five locks in game {gameNumber}");
-            yield return WaitForEnding();
+            yield return WaitForEnding(gameNumber);
         }
 
         private IEnumerator Gate()
@@ -531,7 +553,7 @@ namespace PhantomThief
                 CheckMarks();
             }
             CheckScratch(0, first, true);
-            Click("Submit");
+            Submit(miss: true);
             CheckMiss(2);
             Check(State.Selected(0) == 0 && State.Selected(1) == 0 && State.Selected(2) == 1 &&
                   State.IsCrossed(1, 1), "Wrong records changed selection or cross");
@@ -556,7 +578,7 @@ namespace PhantomThief
             yield return Snapshot("01-example");
             Check(ReadCode() == correct, "Gate marks changed after the wrong selection");
             Type(Mistype(correct));
-            Click("Submit");
+            Submit(miss: true);
             CheckMiss(1);
             string miss = State.Feedback;
             Click("Back");
@@ -585,6 +607,8 @@ namespace PhantomThief
             for (int i = 0; i < count; ++i)
             {
                 if (i > 0) Click("HintNext");
+                hints.Add((State.Current.id, i));
+                CheckEvaluation();
                 for (int j = 0; j < State.Current.hints.Length; ++j)
                     Check(Shows(State.Current.hints[j].line) == (i == j), $"Wrong hint at {State.Current.id}/{i}");
                 Check(ButtonNamed("HintNext").IsInteractable() == (i + 1 < count) &&
@@ -600,6 +624,7 @@ namespace PhantomThief
             else Click("CloseHint");
             Check(!Visible("Hints") && State.Input == input && State.Attempts == attempts &&
                   State.Selected(0) == selected, "Hint changed pending state");
+            CheckEvaluation();
             Target("A1");
         }
 
@@ -624,6 +649,57 @@ namespace PhantomThief
             Click("CloseExplore");
             yield return null;
             Target("Inspect-" + id);
+        }
+
+        private IEnumerator Patrol()
+        {
+            Check(chances == 1 && State.Evaluation.HintsRead == 2, "Gate costs lost at exhibition");
+            Choose(2);
+            yield return EnterDecode();
+            Type(Mistype(ReadCode()));
+            Submit(miss: true);
+            yield return null;
+            Check(State.Phase == GamePhase.Failed && Shows("잠입 실패"), "Missing patrol on third shared miss");
+            yield return Snapshot("02-patrol");
+            yield return RetryAtGate();
+            yield return OpenExplore();
+            yield return Inspect("shift", "00:02:00");
+            yield return CloseExplore();
+            yield return ReadHints(2); // Already read on the first visit.
+            yield return UnlockUntil(2);
+        }
+
+        private IEnumerator RetryAtGate()
+        {
+            Check(chances == 0 && State.Phase == GamePhase.Failed && Visible("Retry"), "Expected exhausted chances");
+            var answers = Array.ConvertAll(State.Book.stages, stage => stage.answer);
+            double elapsed = State.Evaluation.PlaySeconds;
+            Click("Retry");
+            openedManual = false;
+            chances = 3;
+            yield return Settle();
+            CheckFresh(1);
+            Check(State.Evaluation.PlaySeconds > elapsed, "Gate retry reset or paused the clock");
+            foreach (var stage in State.Book.stages)
+                Check(stage.answer == answers[stage.id - 1], $"Gate retry rerolled stage {stage.id}");
+        }
+
+        // Replay cleared locks through the same visible controls after a three-miss failure.
+        private IEnumerator UnlockUntil(int destination)
+        {
+            for (int id = State.Current.id; id < destination; ++id)
+            {
+                Choose(id);
+                Click("Decode");
+                yield return null;
+                Type(ReadCode());
+                Submit();
+                yield return null;
+                Check(State.Phase == GamePhase.Unlocked, $"Replay blocked at {id}");
+                Click("Next");
+                yield return null;
+                CheckFresh(id + 1);
+            }
         }
 
         private IEnumerator Exhibition()
@@ -727,7 +803,7 @@ namespace PhantomThief
             yield return null;
             yield return CloseExplore();
             CheckSelection(4);
-            Check(State.IsCrossed(0, 0) && State.Input == prefix && State.Attempts == 2 && State.Feedback == "",
+            Check(State.IsCrossed(0, 0) && State.Input == prefix && State.Attempts == 1 && State.Feedback == "",
                 "Visit lost cross, digits or attempts, or restored a stale miss");
             yield return EnterDecode(2);
             Check(State.IsMarked(0, 0, markedColumn), "Visit lost scratch mark");
@@ -743,7 +819,7 @@ namespace PhantomThief
             CheckNoTravel();
             CheckDecode(true);
             Check(!Visible("Hint") && !Visible("Book") && !Visible("Records") && !Visible("Folder") &&
-                  !Visible("Decoding") && !Shows("남은 기회") && !Shows(State.Current.answer), "Premature controls or digits");
+                  !Visible("Decoding") && Shows($"{chances} / 3") && !Shows(State.Current.answer), "Premature controls or digits");
             for (int row = 0; row < 3; row++)
             {
                 var data = State.Current.cards[row];
@@ -760,7 +836,7 @@ namespace PhantomThief
         {
             var penalty = GameObject.Find("EscapePenalty")?.GetComponent<Text>();
             Check(penalty && penalty.text == "-10초" && penalty.transform.parent.name == "EscapeTimer" &&
-                  Shows("오답 1회당 10초 차감") && !Shows("남은 시간 10초 차감"),
+                  Shows("10초 차감") && Shows($"{chances} / 3") && !Shows("남은 시간 10초 차감"),
                 "Missing timer penalty, duplicated deduction or missing permanent rule");
             if (retyping) CheckMissCleared();
             else Check(State.Feedback == "잠금이 풀리지 않습니다." && Shows(State.Feedback), "Timed miss feedback");
@@ -769,10 +845,12 @@ namespace PhantomThief
         private IEnumerator TimedEscape()
         {
             var notes = new List<string>(State.Notes).ToArray();
+            double prepared = State.Evaluation.PlaySeconds;
             Type("9999");
             yield return PressKey(Key.Escape);
             yield return Settle();
             CheckFresh(5);
+            Check(State.Evaluation.PlaySeconds > prepared, "Hatch preparation did not count toward the rank");
             yield return Snapshot("05-ready");
 
             var start = ButtonNamed("Decode");
@@ -795,67 +873,73 @@ namespace PhantomThief
                 "Repeated start or escape key reset the puzzle");
             State.Elapse(State.RemainingSeconds - .05);
             yield return Settle();
+            CheckEvaluation();
             Check(State.Phase == GamePhase.Failed && State.HasRuby && Shows("00:00") &&
                   !Visible("Submit") && !Visible("Decode"), "Natural timeout with partial input");
             yield return Snapshot("05-timeout");
+            double timeout = State.Evaluation.PlaySeconds;
             Click("Retry");
             yield return Settle();
             CheckFresh(5, true);
+            Check(State.Evaluation.PlaySeconds > timeout, "Hatch retry reset or paused the clock");
             yield return Snapshot("05-retry");
             yield return EnterDecode();
             string retry = ReadCode();
             Check(retry != original, "Timeout retry reused the hatch code");
             first = MarkFirstNumber();
-            State.Elapse(State.RemainingSeconds - 30);
+            State.Elapse(State.RemainingSeconds - 40);
             for (int i = 0; i < 2; i++)
             {
+                double beforeMiss = State.RemainingSeconds;
                 Type(original);
-                Vector2 submit = Click("Submit");
+                Vector2 submit = Submit(miss: true);
                 ClickBlocked(submit);
                 Check(State.ClockRunning && State.Input == "" && State.Position == 0 &&
-                      State.RemainingSeconds == 20 - i * 10, "Penalty or duplicate click");
+                      State.RemainingSeconds == beforeMiss - 10, "Penalty or duplicate click");
                 CheckEscapePenalty();
                 CheckScratch(0, first, true);
                 Check(ReadCode() == retry, "An incorrect submission rerolled the hatch");
-            }
-            yield return Snapshot("05-penalty");
-            Type(original);
-            Click("Submit");
-            yield return null;
-            Check(State.Phase == GamePhase.Failed && State.HasRuby && State.RemainingSeconds == 0 && !Visible("EscapePenalty"),
-                "Penalty at ten seconds or less");
-            yield return Snapshot("05-failed");
-            Click("Retry");
-            yield return Settle();
-            CheckFresh(5, true);
-            yield return EnterDecode();
-            string last = ReadCode();
-            Check(last != retry, "Penalty retry reused the hatch code");
-            for (int i = 0; i < 3; i++)
-            {
-                Type(retry);
-                Click("Submit");
-                Check(State.ClockRunning && !State.CanSubmit, "Three misses must not cap escape attempts");
-                CheckEscapePenalty();
                 if (i == 0)
                 {
-                    Type(last.Substring(0, 1));
-                    Check(State.Position == 1 && State.Input == last.Substring(0, 1), "Escape re-entry");
+                    yield return Snapshot("05-penalty");
+                    Type(retry.Substring(0, 1));
+                    Check(State.Position == 1 && State.Input == retry.Substring(0, 1), "Escape re-entry");
                     CheckEscapePenalty(retyping: true);
                     yield return Snapshot("05-penalty-reentry");
                     Type("\b");
+                    // The first timer must not hide a later penalty.
+                    yield return new WaitForSecondsRealtime(.55f);
                 }
-                // Offset the last two misses so the first timer cannot hide the second penalty.
-                else if (i == 1) yield return new WaitForSecondsRealtime(.55f);
             }
             double lastMiss = Time.unscaledTimeAsDouble;
             yield return new WaitForSecondsRealtime(.6f);
             if (Time.unscaledTimeAsDouble - lastMiss < .95) CheckEscapePenalty();
             yield return new WaitForSecondsRealtime(.6f);
-            Check(!Visible("EscapePenalty") && Shows("오답 1회당 10초 차감") &&
+            Check(!Visible("EscapePenalty") && Shows("10초 차감") &&
                   State.Feedback == "잠금이 풀리지 않습니다." && Shows(State.Feedback), "Only the timer penalty should expire");
-            Check(ReadCode() == last, "Hatch changed after three misses");
             CheckNotes(notes);
+            Type(original);
+            Submit(miss: true);
+            yield return null;
+            Check(State.Phase == GamePhase.Failed && State.RemainingSeconds > 0 && !Visible("Submit") &&
+                  !Visible("EscapePenalty"), "Final chance did not end the run while time remained");
+            yield return Snapshot("05-exhausted");
+            yield return RetryAtGate();
+            yield return UnlockUntil(5);
+            yield return EnterDecode();
+            Check(ReadCode() == retry, "Gate retry changed the hatch");
+            State.Elapse(State.RemainingSeconds - 10);
+            Type(original);
+            Submit(miss: true);
+            yield return null;
+            Check(State.Phase == GamePhase.Failed && State.HasRuby && State.RemainingSeconds == 0 &&
+                  !Visible("EscapePenalty"), "Penalty at ten seconds or less");
+            yield return Snapshot("05-failed");
+            Click("Retry");
+            yield return Settle();
+            CheckFresh(5, true);
+            yield return EnterDecode();
+            Check(ReadCode() != retry && State.Attempts == 2, "Penalty retry must reroll and retain remaining chances");
             CheckDecoding(0);
         }
 
@@ -865,15 +949,16 @@ namespace PhantomThief
             string code = ReadCode();
             string wrong = Mistype(code);
             int first = MarkFirstNumber();
-            Miss(2, wrong);
+            Miss(1, wrong);
             CheckScratch(0, first, true);
             yield return RevisitBeforeTheft(code.Substring(0, 2), first);
             Check(ReadCode() == code, "Visiting another room changed the case");
-            Miss(1, wrong.Substring(2));
+            // Returning restores the cursor after the two entered digits. The scratch is on digit one.
+            Click("Digit-0");
             CheckScratch(0, first, true);
-            var notes = new List<string>(State.Notes).ToArray();
-            Type(wrong);
-            var submitPoint = Click("Submit");
+            Click("Digit-2");
+            Type(wrong.Substring(2));
+            var submitPoint = Submit(miss: true);
             yield return Settle();
             Check(State.Phase == GamePhase.Failed && !State.HasRuby, "Failure and ruby");
             CheckNoTravel();
@@ -882,15 +967,25 @@ namespace PhantomThief
             ClickBlocked(submitPoint);
             Type("9999");
             Check(State.Phase == GamePhase.Failed && State.Attempts == 0 && State.Input == "", "Failure must block play");
-            Click("Retry");
-            yield return Settle();
-            CheckFresh(id, true);
-            CheckNotes(notes);
+            yield return RetryAtGate();
+            yield return UnlockUntil(2);
+            yield return OpenExplore();
+            yield return EnterGroup("cart");
+            yield return Inspect("handling", "광학 센서");
+            yield return LeaveGroup("cart");
+            yield return CloseExplore();
+            yield return UnlockUntil(id);
+            CheckNotes("handling");
             yield return Snapshot($"0{id}-retry");
+            yield return OpenExplore();
+            yield return Inspect("ruby", "안쪽");
+            yield return EnterGroup("folder");
+            yield return Inspect("index", "황혼");
+            yield return LeaveGroup("folder");
+            yield return CloseExplore();
             yield return ReadHints(3, $"0{id}-hint");
             Choose(id);
             CheckSelection(id);
-            Click("Cross-A1");
             Check(!State.IsCrossed(0, 0), "Cross was not erased");
             yield return EnterDecode();
             Check(ReadCode() == code, "Retry changed the case");
@@ -916,11 +1011,11 @@ namespace PhantomThief
             string first = firstAnswers[id - 1];
             yield return TypeFirstAnswer(gameNumber);
             double seconds = State.RemainingSeconds;
-            Click("Submit");
+            Submit(miss: code != first);
             string context = $"[AnswerReplay] round={round}/{rounds} game={gameNumber}/4 stage={id}";
             if (id == 2)
             {
-                Check(code == first && State.Phase == GamePhase.Unlocked && State.Attempts == 3,
+                Check(code == first && State.Phase == GamePhase.Unlocked,
                     $"{context} fixed storage address rejected");
                 Debug.Log($"{context} accepted=fixed cost=0");
                 yield break;
@@ -929,14 +1024,24 @@ namespace PhantomThief
             // Nonconsecutive games may share a solution. Only the current marks decide whether it opens.
             if (code == first)
             {
-                Check(State.Phase == GamePhase.Unlocked && State.Attempts == (id == 5 ? 0 : 3) &&
+                Check(State.Phase == GamePhase.Unlocked &&
                       State.RemainingSeconds == seconds, $"{context} rejected a matching solution");
                 Debug.Log($"{context} accepted=match cost=0");
                 yield break;
             }
 
-            Check(State.Phase == GamePhase.Playing, $"{context} accepted a stale solution");
-            if (id == 5)
+            if (chances == 0)
+            {
+                Check(State.Phase == GamePhase.Failed && !State.CanSubmit && !Visible("Newspaper") &&
+                      State.RemainingSeconds == (id == 5 ? seconds - 10 : 0), $"{context} failed to exhaust chances");
+                // The result panel needs a rendered frame before its Retry button can receive a pointer.
+                yield return null;
+                yield return RetryAtGate();
+                yield return UnlockUntil(id);
+                if (id < 5) Choose(id);
+                yield return EnterDecode();
+            }
+            else if (id == 5)
             {
                 Check(State.ClockRunning && State.RemainingSeconds == seconds - 10 && State.Input == "" &&
                       State.Position == 0, $"{context} wrong escape penalty");
@@ -945,11 +1050,11 @@ namespace PhantomThief
             }
             else
             {
-                CheckMiss(2);
+                CheckMiss(chances);
                 CheckSelection(id);
             }
             Check(ReadCode() == code, $"{context} changed the lock after a miss");
-            Debug.Log($"{context} rejected=1 cost=" + (id == 5 ? "10s" : "1attempt"));
+            Debug.Log($"{context} rejected=1 cost=" + (id == 5 ? "1attempt+10s" : "1attempt"));
         }
 
         private IEnumerator ReplayAndUnlock(int gameNumber)
@@ -960,7 +1065,7 @@ namespace PhantomThief
             Type(code);
             CheckMissCleared();
             CheckSubmit(true);
-            Click("Submit");
+            Submit();
             Check(State.Phase == GamePhase.Unlocked && !Visible("EscapePenalty"),
                 "Current solution failed or kept a penalty after replay");
         }
@@ -984,7 +1089,7 @@ namespace PhantomThief
             for (int left = 1; left >= 0; --left)
             {
                 yield return TypeFirstAnswer(2);
-                Click("Submit");
+                Submit(miss: true);
                 if (left > 0) CheckMiss(left);
             }
             yield return Settle();
@@ -993,9 +1098,7 @@ namespace PhantomThief
                   !Visible("Next") && !Visible("Restart") && !Visible("MoonlitPlinth"),
                 "Repeating only the first game's answer must exhaust all gate attempts without reaching the ending");
             Debug.Log($"[AnswerReplayOnly] PASS round={round}/{rounds} game=2/4 stage=1 submissions=3 rejected=3 ending=false");
-            Click("Retry");
-            yield return Settle();
-            CheckFresh(1, true);
+            yield return RetryAtGate();
 
             for (int id = 1; id <= 5; id++)
             {
@@ -1015,7 +1118,7 @@ namespace PhantomThief
                     Check(ReadCode() == gate, "Gate retry changed the code");
                     Type(gate);
                     CheckSubmit(true);
-                    Click("Submit");
+                    Submit();
                 }
                 else yield return ReplayAndUnlock(2);
                 yield return Settle();
@@ -1025,7 +1128,7 @@ namespace PhantomThief
                 yield return Settle();
                 CheckFresh(id + 1);
             }
-            yield return WaitForEnding();
+            yield return WaitForEnding(2);
             CheckNotes();
         }
 
@@ -1271,8 +1374,9 @@ namespace PhantomThief
 
         private void CheckFresh(int id, bool retry = false)
         {
+            CheckEvaluation();
             Check(State.Phase == GamePhase.Playing && State.Current.id == id && State.HasRuby == (id == 5) &&
-                  State.Attempts == (id == 5 ? 0 : 3) && State.Input == "" && State.Feedback == "", $"Reset stage {id}");
+                  Shows("공용 기회") && Shows($"{chances} / 3") && State.Input == "" && State.Feedback == "", $"Reset stage {id}");
             Check(!State.IsAway && State.Viewed.id == id && State.Position == 0, "Fresh lock location or digit");
             Check(State.ManualRead == openedManual && !Visible("Manual") && !Visible("Training"),
                 "Unexpected manual or training");
@@ -1281,7 +1385,7 @@ namespace PhantomThief
                 CheckPreparation(retry);
                 return;
             }
-            if (id == 1 && !retry)
+            if (id == 1)
             {
                 CheckNotes();
                 Check(!State.ManualRead && State.Training.Input == "" && State.Training.Mistakes == 0 &&
@@ -1310,7 +1414,7 @@ namespace PhantomThief
                     $"Unexpected record heading in stage {id}, row {row}: {title}");
                 Check(State.Selected(row) == -1, "Old selection");
                 for (int col = 0; col < 2; col++)
-                    Check(State.IsCrossed(row, col) == (retry && id != 2 && row == 0 && col == 0), "Unexpected cross after reset");
+                    Check(!State.IsCrossed(row, col), "Unexpected cross after reset");
                 for (int group = 0; group < 4; group++)
                 for (int bit = 0; bit < 4; bit++)
                     Check(!State.IsMarked(row, group, bit), "Old scratch mark");
@@ -1345,6 +1449,7 @@ namespace PhantomThief
         private void CheckDecoding(int position)
         {
             Check(State.Decoding && State.Position == position && State.ManualRead == openedManual && Shows(HexLegend) &&
+                  Shows($"{chances} / 3") &&
                   !Visible("Manual") && !Visible("Training") &&
                   !Visible("Decode") && !Visible("Hint") && !Visible("A1") && !Shows("연습") && !Shows("XOR"),
                 $"Expected decode at {position}, got {State.Position}");
@@ -1367,10 +1472,31 @@ namespace PhantomThief
 
         private static string Mistype(string code) => code.Substring(0, 3) + (code[3] == '0' ? '1' : '0');
 
+        private void CheckEvaluation()
+        {
+            var result = State.Evaluation;
+            Check(State.Attempts == chances && result.WrongSubmissions == wrong && result.HintsRead == hints.Count &&
+                  Math.Abs(result.AdjustedSeconds - (result.PlaySeconds + 20 * (wrong + hints.Count))) < .0001,
+                $"Expected attempts={chances} misses={wrong} hints={hints.Count}, " +
+                $"got {State.Attempts}/{result.WrongSubmissions}/{result.HintsRead}");
+        }
+
+        private Vector2 Submit(bool miss = false)
+        {
+            Vector2 point = Click("Submit");
+            if (miss)
+            {
+                chances--;
+                wrong++;
+            }
+            CheckEvaluation();
+            return point;
+        }
+
         private void Miss(int remaining, string digits)
         {
             Type(digits);
-            Click("Submit");
+            Submit(miss: true);
             CheckMiss(remaining);
             CheckSelection(State.Current.id);
         }
