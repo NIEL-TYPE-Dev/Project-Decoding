@@ -265,8 +265,12 @@ namespace PhantomThief
                   Printed("NewspaperTitle") == Compact(result.Title) &&
                   Printed("NewspaperBounty") == "₩" + result.Bounty.ToString("N0", CultureInfo.InvariantCulture),
                 $"Incorrect newspaper for {seconds:F2}s, expected {expectedRank}/{result.Title}/{result.Bounty}");
+            Check(!Visible("GradeTable") && !Shows("등급표"), "The newspaper should show only the earned rank");
             foreach (var grade in EscapeEvaluation.Grades)
-                Check(Shows(grade.title), "Missing newspaper grade " + grade.rank);
+                if (grade.rank != result.Rank)
+                    Check(!Shows(grade.title) && !Shows(grade.rank + " RANK") &&
+                          !Shows("₩" + grade.bounty.ToString("N0", CultureInfo.InvariantCulture)),
+                        "Unrelated newspaper grade " + grade.rank);
             Debug.Log($"[Newspaper] game={gameNumber} rank={result.Rank} misses={wrong} hints={hints.Count}");
             Target("Restart");
             yield return Snapshot($"{gameNumber + 5:D2}-newspaper");

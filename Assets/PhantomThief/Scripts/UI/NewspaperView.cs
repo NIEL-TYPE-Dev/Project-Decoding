@@ -11,9 +11,7 @@ namespace PhantomThief
     {
         public readonly GameObject Root;
         private readonly Text rank, title, bounty;
-        private readonly RectTransform highlight;
         private static readonly Color Print = Hex(0x252531), Ruby = Hex(0x972735);
-        private const int RowHeight = 46;
 
         public NewspaperView(MuseumUI ui, Transform parent, Action restart)
         {
@@ -35,39 +33,28 @@ namespace PhantomThief
                 43, Print, MiddleCenter, true, ui.Display);
             Box(paper, 34, 186, 1044, 2, Print);
 
-            Box(paper, 35, 204, 298, 277, Color.clear, 0, Print, 2);
-            var portrait = Rect(paper, "WantedPortrait", 41, 210, 286, 265).gameObject.AddComponent<DeviceArt>();
+            Box(paper, 74, 204, 298, 277, Color.clear, 0, Print, 2);
+            var portrait = Rect(paper, "WantedPortrait", 80, 210, 286, 265).gameObject.AddComponent<DeviceArt>();
             portrait.Show(19, false);
-            Box(paper, 351, 204, 1, 277, Print);
-            Box(paper, 749, 204, 1, 277, Print);
-            ui.Label(paper, "WANTED", 357, 196, 386, 68, 48, Ruby, MiddleCenter, true, ui.Display);
-            Box(paper, 402, 267, 296, 1.5f, Ruby);
-            rank = ui.Label(paper, "", 357, 273, 386, 50, 35, Ruby, MiddleCenter, true, ui.Mono);
-            title = ui.Label(paper, "", 357, 317, 386, 63, 42, Print, MiddleCenter, true, ui.Display);
-            Box(paper, 402, 398, 94, 1, Print);
-            Box(paper, 604, 398, 94, 1, Print);
-            ui.Label(paper, "현 상 금", 497, 379, 106, 36, 20, Print, MiddleCenter, true);
-            bounty = ui.Label(paper, "", 357, 411, 386, 67, 43, Ruby, MiddleCenter, true);
+            Box(paper, 417, 204, 1, 277, Print);
+
+            var notice = Rect(paper, "WantedNotice", 462, 204, 576, 277);
+            ui.Label(notice, "WANTED", 0, -13, 576, 80, 61, Ruby, MiddleCenter, true, ui.Display);
+            Box(notice, 0, 30, 105, 2, Ruby);
+            Box(notice, 471, 30, 105, 2, Ruby);
+            Diamond(notice, 105, 31, 9, Ruby);
+            Diamond(notice, 471, 31, 9, Ruby);
+            Box(notice, 66, 88, 142, 49, Ruby);
+            rank = ui.Label(notice, "", 66, 87, 142, 49, 33, Paper, MiddleCenter, true, ui.Mono);
+            title = ui.Label(notice, "", 230, 75, 312, 72, 49, Print, MiddleLeft, true, ui.Display);
+            Box(notice, 0, 181, 222, 1, Print);
+            Box(notice, 354, 181, 222, 1, Print);
+            ui.Label(notice, "현 상 금", 222, 160, 132, 40, 23, Print, MiddleCenter, true);
+            bounty = ui.Label(notice, "", 0, 193, 576, 84, 56, Ruby, MiddleCenter, true);
             rank.name = "NewspaperRank";
             title.name = "NewspaperTitle";
             bounty.name = "NewspaperBounty";
 
-            var table = Rect(paper, "GradeTable", 769, 204, 308, 277);
-            Box(table, 0, 0, 308, 41, Print);
-            ui.Label(table, "지명수배 등급표", 0, -1, 308, 41, 20, Paper, MiddleCenter, true);
-            highlight = Box(table, 0, 42, 308, RowHeight, Hex(0xefd2ac)).rectTransform;
-            Box(highlight, 0, 0, 4, RowHeight, Ruby);
-            for (int i = 0; i < EscapeEvaluation.Grades.Count; i++)
-            {
-                var grade = EscapeEvaluation.Grades[i];
-                float y = 42 + i * RowHeight;
-                string amount = grade.bounty == 100_000_000 ? "1억 원" :
-                    (grade.bounty / 10_000).ToString("N0", CultureInfo.InvariantCulture) + "만 원";
-                ui.Label(table, grade.rank, 4, y, 42, RowHeight, 25, Ruby, MiddleCenter, true, ui.Mono);
-                ui.Label(table, grade.title, 50, y, 134, RowHeight, 17, Print, MiddleLeft, true);
-                ui.Label(table, amount, 174, y, 122, RowHeight, 17, Print, MiddleRight);
-                Box(table, 0, y + RowHeight, 308, 1, Hex(0xb8a98d));
-            }
             Box(paper, 34, 497, 1044, 2, Print);
             ui.Label(paper, "경찰은 괴도의 행방을 파악하는 데 또다시 실패했다고 밝혔다.",
                 34, 500, 1044, 60, 21, Print, MiddleCenter, true, ui.Display);
@@ -79,7 +66,6 @@ namespace PhantomThief
             rank.text = result.Rank + " RANK";
             title.text = result.Title;
             bounty.text = "₩" + result.Bounty.ToString("N0", CultureInfo.InvariantCulture);
-            highlight.anchoredPosition = new Vector2(154, -42 - RowHeight * (result.GradeIndex + .5f));
             Root.SetActive(true);
         }
     }

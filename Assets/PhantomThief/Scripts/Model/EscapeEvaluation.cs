@@ -11,7 +11,7 @@ namespace PhantomThief
         public int HintsRead => hints.Count;
         public double AdjustedSeconds => PlaySeconds + 20d * (WrongSubmissions + HintsRead);
 
-        // The newspaper prints this same table, omitting the internal time limits.
+        // Only the earned result is published. Time thresholds stay internal.
         internal static readonly IReadOnlyList<(double limit, string rank, string title, int bounty)> Grades =
             System.Array.AsReadOnly(new[]
             {
@@ -22,7 +22,7 @@ namespace PhantomThief
                 (double.PositiveInfinity, "D", "어설픈 괴도", 10_000_000)
             });
 
-        internal int GradeIndex
+        private int GradeIndex
         {
             get
             {
