@@ -258,8 +258,8 @@ namespace PhantomThief
             var result = State.Evaluation;
             Check(finish > 0 && result.PlaySeconds == finish, "Clock ran through the ending");
             double seconds = result.AdjustedSeconds;
-            string expectedRank = seconds <= 360 ? "S" : seconds <= 420 ? "A" :
-                                  seconds <= 480 ? "B" : seconds <= 540 ? "C" : "D";
+            string expectedRank = seconds <= 480 ? "S" : seconds <= 540 ? "A" :
+                                  seconds <= 600 ? "B" : seconds <= 660 ? "C" : "D";
             string Printed(string name) => Compact(GameObject.Find(name)?.GetComponent<Text>()?.text ?? "");
             Check(result.Rank == expectedRank && Printed("NewspaperRank") == Compact(expectedRank + " RANK") &&
                   Printed("NewspaperTitle") == Compact(result.Title) &&

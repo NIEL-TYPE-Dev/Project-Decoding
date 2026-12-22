@@ -1143,10 +1143,11 @@ namespace PhantomThief
             {
                 var run = AtStage(book, 1);
                 run.Elapse(seconds);
-                if (hints == 1)
+                if (hints > 1) run.Inspect("shift");
+                for (int index = 0; index < hints; ++index)
                 {
-                    run.ReadHint(0);
-                    run.ReadHint(0);
+                    run.ReadHint(index);
+                    run.ReadHint(index);
                 }
                 SelectCorrect(run);
                 run.StartDecode();
@@ -1162,18 +1163,22 @@ namespace PhantomThief
             }
             for (int i = 0; i < 4; ++i)
             {
-                int limit = 360 + 60 * i;
+                int limit = 480 + 60 * i;
+                CheckRank(limit - 1, 0, 0, i);
                 CheckRank(limit, 0, 0, i);
                 CheckRank(limit + 0.125, 0, 0, i + 1);
                 CheckRank(limit + 1, 0, 0, i + 1);
             }
-            CheckRank(320, 1, 1, 0);
-            CheckRank(350, 0, 1, 1);
-            CheckRank(390, 1, 0, 1);
-            CheckRank(390, 1, 1, 2);
-            CheckRank(470, 0, 0, 2);
-            CheckRank(500, 1, 1, 3);
-            CheckRank(510, 2, 1, 4);
+            // Seven-minute target with three penalties, then all seven v0.25 examples.
+            CheckRank(420, 1, 2, 0);
+            CheckRank(421, 1, 2, 1);
+            CheckRank(440, 1, 1, 0);
+            CheckRank(470, 0, 1, 1);
+            CheckRank(510, 1, 0, 1);
+            CheckRank(510, 1, 1, 2);
+            CheckRank(590, 0, 0, 2);
+            CheckRank(620, 1, 1, 3);
+            CheckRank(630, 2, 1, 4);
 
             // A single evaluation spans an expired countdown and a complete return to the gate.
             var game = new GameSession(book, FixedSeed);
@@ -1218,16 +1223,16 @@ namespace PhantomThief
             game.Retry();
             CheckReset(game, 1);
             game.ReadHint(0);
-            game.Elapse(45);
+            game.Elapse(165);
             AdvanceTo(game, 5);
             game.StartDecode();
             Submit(game, game.Current.answer);
             game.Elapse(12);
             game.FinishEscape();
             game.Elapse(15);
-            Require(game.Phase == GamePhase.Ending && game.Evaluation.PlaySeconds == 260 &&
+            Require(game.Phase == GamePhase.Ending && game.Evaluation.PlaySeconds == 380 &&
                 game.Evaluation.WrongSubmissions == 3 && game.Evaluation.HintsRead == 2 &&
-                game.Evaluation.AdjustedSeconds == 360 && game.Evaluation.Rank == "S",
+                game.Evaluation.AdjustedSeconds == 480 && game.Evaluation.Rank == "S",
                 "Retry history lost, hint charged twice, or time continued after escape");
             game.Restart();
             CheckReset(game, 1, GamePhase.Intro);

@@ -143,7 +143,7 @@ namespace PhantomThief
             Check(!game.Elapse(60), "Clock running in ending");
             CheckEvaluation();
             double score = game.Evaluation.AdjustedSeconds;
-            string rank = score <= 360 ? "S" : score <= 420 ? "A" : score <= 480 ? "B" : score <= 540 ? "C" : "D";
+            string rank = score <= 480 ? "S" : score <= 540 ? "A" : score <= 600 ? "B" : score <= 660 ? "C" : "D";
             Check(game.Evaluation.Rank == rank, "Wrong escape rank");
             for (int i = 0; i < 4; i++)
                 Check(ModelTests.Snapshot(game.Book.stages[i]) == puzzles[i], $"Lock {i + 1} changed before restart");

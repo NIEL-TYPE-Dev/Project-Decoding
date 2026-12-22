@@ -15,10 +15,10 @@ namespace PhantomThief
         internal static readonly IReadOnlyList<(double limit, string rank, string title, int bounty)> Grades =
             System.Array.AsReadOnly(new[]
             {
-                (360d, "S", "전설의 괴도", 100_000_000),
-                (420d, "A", "세기의 괴도", 70_000_000),
-                (480d, "B", "숙련된 괴도", 50_000_000),
-                (540d, "C", "신참 괴도", 30_000_000),
+                (8 * 60d, "S", "전설의 괴도", 100_000_000),
+                (9 * 60d, "A", "세기의 괴도", 70_000_000),
+                (10 * 60d, "B", "숙련된 괴도", 50_000_000),
+                (11 * 60d, "C", "신참 괴도", 30_000_000),
                 (double.PositiveInfinity, "D", "어설픈 괴도", 10_000_000)
             });
 

@@ -1,6 +1,6 @@
-# Project Decoding v2.0 개발 및 검증 기록
+# Project Decoding v2.0.1 개발 및 검증 기록
 
-2026-12-22 · [Notion 기획서 v0.24](https://app.notion.com/p/43da373d62b381c7a553da12b922ac2e) · Windows x64
+2026-12-22 · [Notion 기획서 v0.25](https://app.notion.com/p/43da373d62b381c7a553da12b922ac2e) · Windows x64
 
 ## Unity에서 실행하기
 
@@ -8,7 +8,7 @@ Unity 6000.7.1f1 LTS에서 이 저장소의 루트를 엽니다. Project 창에�
 
 - 기존 씬과 카메라, Museum 오브젝트를 유지했습니다. [Stages-v0.23.json](../../Assets/PhantomThief/Data/Stages-v0.23.json)은 기존 데이터 에셋의 GUID를 유지해 `MuseumGame.stageData`에 연결됩니다. 1~4단계는 기존 카드 ID와 정답 조합을 유지합니다. 1·3·4·5단계의 숫자 표식과 암호는 새 게임마다 생성합니다. 5단계는 옥상 점검구 K-27의 세 표식을 자동으로 준비하고 네 자리 암호만 판정합니다.
 - 에디터 리비전은 `d6f3d73be958`입니다. Built-in Render Pipeline 2D, uGUI 2.7.0, Input System 6.7.0과 Windows x64 Mono를 사용합니다. 한글은 시스템 글꼴에 의존합니다.
-- `PlayerSettings.bundleVersion`이 빌드 경로를 정합니다. 예고장 오른쪽 아래에는 `Application.version`을 표시합니다. 개발 빌드는 `Builds/v2.0/Test/`, 배포 빌드는 `Builds/v2.0/Windows/`에 생성됩니다. 빌드와 ZIP은 Git에서 제외합니다.
+- `PlayerSettings.bundleVersion`이 빌드 경로를 정합니다. 예고장 오른쪽 아래에는 `Application.version`을 표시합니다. 개발 빌드는 `Builds/v2.0.1/Test/`, 배포 빌드는 `Builds/v2.0.1/Windows/`에 생성됩니다. 빌드와 ZIP은 Git에서 제외합니다.
 
 ## 구현 내역
 
@@ -40,11 +40,11 @@ Unity 6000.7.1f1 LTS에서 이 저장소의 루트를 엽니다. Project 창에�
 
 | 등급 | 내부 평가 시간 | 칭호 | 현상금 |
 | --- | --- | --- | --- |
-| S | 6분 이하 | 전설의 괴도 | 1억 원 |
-| A | 6분 초과 7분 이하 | 세기의 괴도 | 7,000만 원 |
-| B | 7분 초과 8분 이하 | 숙련된 괴도 | 5,000만 원 |
-| C | 8분 초과 9분 이하 | 신참 괴도 | 3,000만 원 |
-| D | 9분 초과 | 어설픈 괴도 | 1,000만 원 |
+| S | 8분 이하 | 전설의 괴도 | 1억 원 |
+| A | 8분 초과 9분 이하 | 세기의 괴도 | 7,000만 원 |
+| B | 9분 초과 10분 이하 | 숙련된 괴도 | 5,000만 원 |
+| C | 10분 초과 11분 이하 | 신참 괴도 | 3,000만 원 |
+| D | 11분 초과 | 어설픈 괴도 | 1,000만 원 |
 
 천장문 개방 후 2.4초 뒤 지붕과 빈 받침대가 나타나고, 4초 뒤 신문으로 넘어갑니다. 신문에는 이번 판의 결과만 실립니다. 전체 등급표와 플레이 시간, 평가 시간은 표시하지 않습니다.
 
@@ -139,6 +139,18 @@ Unity 6000.7.1f1 LTS에서 이 저장소의 루트를 엽니다. Project 창에�
 힌트와 자료 열람 여부는 정답 판정에 관여하지 않습니다. 정문으로 돌아가면 조사 자료와 후보 표시를 초기화합니다. 이전에 실패했던 단계에 다시 도달하면 관련 단서를 다시 확인한 후 세 번째 힌트를 열 수 있습니다. 이미 읽은 힌트에는 가산 시간이 붙지 않습니다.
 
 ## 검증 결과
+
+### v2.0.1 · 등급 기준 완화
+
+2026-12-22에 Unity 6000.7.1f1과 Windows x64에서 기획서 v0.25를 기준으로 검사했습니다.
+
+| 검사 | 결과 |
+| --- | --- |
+| 등급 판정 | 기획서 예시 7건 통과. 오답 1회와 새 힌트 2개를 포함하면 실제 시간 7분은 S, 7분 1초는 A |
+| Windows 배포본 | 8·9·10·11분의 각 경계에서 1초 전, 정각, 0.125초 후, 1초 후까지 16건의 등급·칭호·현상금 일치 |
+| 회귀 검사 | 시드 `1156375152`로 무작위 10,000판과 전체 자동 플레이 2회(8판) 통과. 이전 정답만 입력한 448판 중 엔딩 0건. 종료 코드 0, `status=passed` |
+| Windows 개발 빌드 | 1280×720과 1920×1080에서 각각 4판씩 신문 엔딩과 새 게임 확인 |
+| 배포 ZIP | 169개 파일 모두 Windows 배포 폴더의 원본과 크기 및 SHA-256 일치 |
 
 ### v2.0 · 신문 엔딩과 탈출 등급
 
@@ -291,7 +303,7 @@ v0.14에서 확인한 기획서 39개 항목의 동작을 유지합니다. v1.0.
 
 Windows 개발 빌드 로그에 Direct3D 12 정보 큐 조회 진단 메시지가 남았습니다. 두 해상도에서 화면 캡처와 자동 플레이가 완료됐습니다. v1.0.0의 자동 플레이는 에디터와 개발 빌드에서 진행했습니다. 배포용 실행 파일은 빌드 결과, 버전 정보와 ZIP 무결성을 확인했습니다.
 
-## v2.0 검사와 Windows 빌드
+## v2.0.1 검사와 Windows 빌드
 
 모델만 검사하려면 에디터에서 **Phantom Thief → Run Model Tests**를 선택합니다. 프로젝트를 열어 둔 채 [반복 검증](../Regression.md)을 실행하려면 프로젝트 루트에서 아래 명령을 사용하세요.
 
@@ -299,7 +311,7 @@ Windows 개발 빌드 로그에 Direct3D 12 정보 큐 조회 진단 메시지�
 pwsh -NoProfile -NonInteractive -File .\Tools\Run-Regression.ps1 -Json -Cases 10000 -PlayRounds 2 -Isolated
 ```
 
-Windows 개발용과 배포용 빌드는 별도 복사본 또는 에디터에서 열지 않은 프로젝트의 루트에서 만듭니다. 아래 명령은 개발 빌드를 두 해상도에서 실행하고 `Logs/v20win720/`, `Logs/v20win1080/`에 자동 플레이 로그와 화면 캡처를 저장합니다. `MUSEUM_PLAYTEST`는 개발용 플레이어에만 지정합니다.
+Windows 개발용과 배포용 빌드는 별도 복사본 또는 에디터에서 열지 않은 프로젝트의 루트에서 만듭니다. 아래 명령은 개발 빌드를 두 해상도에서 실행하고 `Logs/v201win720/`, `Logs/v201win1080/`에 자동 플레이 로그와 화면 캡처를 저장합니다. `MUSEUM_PLAYTEST`는 개발용 플레이어에만 지정합니다.
 
 ```powershell
 $editor = Join-Path $env:LOCALAPPDATA 'Unity\Hub\Editor\6000.7.1f1\Editor\Unity.exe'
@@ -310,9 +322,9 @@ foreach ($mode in 'Development','Windows') {
 }
 foreach ($height in 720,1080) {
     $width = [int]($height * 16 / 9)
-    $out = Join-Path $PWD.Path "Logs\v20win$height"
+    $out = Join-Path $PWD.Path "Logs\v201win$height"
     New-Item -ItemType Directory -Force -Path $out | Out-Null
-    & '.\Builds\v2.0\Test\PhantomThief.exe' -screen-width $width -screen-height $height -screen-fullscreen 0 -museumTest -museumSeed $height -museumOutput $out -logFile "$out\run.log" | Out-Null
+    & '.\Builds\v2.0.1\Test\PhantomThief.exe' -screen-width $width -screen-height $height -screen-fullscreen 0 -museumTest -museumSeed $height -museumOutput $out -logFile "$out\run.log" | Out-Null
     if ($LASTEXITCODE -ne 0) { throw "Playthrough failed at $height" }
 }
 ```
